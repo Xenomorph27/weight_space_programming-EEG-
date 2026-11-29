@@ -1,0 +1,8 @@
+{
+  "torch": "2.10.0+cu128",
+  "code": {
+    "standard_compare.py": "05fe18cc61c5e1a1cba843b74183c0edf1e5353284ce800f4bd8b41eb9da37d4",
+    "eeg_jepa_4.py": "8be9c8ce22c8d0f48071a62a34bcc38be4847cc894612495aaafa1152c451f43",
+    "eeg_jepa_5.py": "304c0ee8bc68f1034d1ac2608d8311fa17edc3410f6af351637246fe0761e5c8"
+  }
+}

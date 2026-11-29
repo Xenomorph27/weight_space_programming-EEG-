@@ -238,7 +238,7 @@ def branches(model, x, channels):
 
 
 def neural_fold(state, channels, x, y, a, b, k, rep, fold):
-    seed = 1000 * rep + fold
+    seed = int(1000 * rep + fold)
     # Labels in this stratified calibration split are available to the v4 early-stop and edit.
     fit_idx, val_idx = next(StratifiedKFold(4, shuffle=True, random_state=seed).split(a, y[a]))
     tr, va = a[fit_idx], a[val_idx]
@@ -407,8 +407,8 @@ def main():
         raise RuntimeError("Run specification changed. Use a fresh output directory.")
     spec.write_text(json.dumps(meta,indent=2))
     families = ["v5","v4"] if args.family == "both" else [args.family]
-    if not any(OUT.glob("v[45]/*/*/*/*/*/*.npz")):
-        for family in families:
+    for family in families:
+        if not any((OUT / family).glob("*/*/*/*/*/*.npz")):
             evaluate(family, folds, times, groups, states, [("shuffled","full","imagined")], first_only=True)
     for condition in (("shuffled","full","imagined"), ("shuffled","full","rest"),
                       ("blocked","full","imagined"), ("blocked","full","rest"),

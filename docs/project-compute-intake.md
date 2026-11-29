@@ -1,3 +1,5 @@
+> **Out of date.** This compute request was written during v3. Several of its claims were overturned by the leak-controlled v4 and v5 runs ("+71% over EEGNet", "JEPA beats EEGNet, p = 0.007", "more than double chance"); they were inflated by the Kara One block structure. See [ARCHITECTURE.md](../ARCHITECTURE.md) for current results. Kept for the record.
+
 # OpenAI Student Collective — Build My App
 
 ## 1. What are we building?

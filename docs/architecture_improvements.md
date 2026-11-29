@@ -1,3 +1,5 @@
+> **Historical (v2 era).** This review planned v3. Its results tables use the 11-way task, which includes the Kara One block shortcut found later; see [ARCHITECTURE.md](../ARCHITECTURE.md) section 7.
+
 # EEG-JEPA: architectural improvements
 
 **From a long list of 62 ideas down to five.** Written 17 Nov 2026, after the eeg-jepa-2 and eeg-jepa-2-large runs.

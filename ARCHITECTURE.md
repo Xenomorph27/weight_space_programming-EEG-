@@ -548,9 +548,17 @@ EEG/
 │   ├── pull.py, push_all.sh           Kaggle dataset-pull notebooks
 │   └── README.md                      getting the datasets on Kaggle
 ├── trained scripts/                   built notebooks, one per version (eeg_jepa_6.ipynb is next to run)
+├── results/v4_std, v5_std/            result CSVs of the v4 and v5 Kaggle runs
+├── standard_results/                  output of kaggle/standard_compare.py (work in progress)
+├── requirements.txt, README.md, LICENSE (MIT, code only)
 ├── scripts/                           dataset download scripts
 └── logs/                              download logs
 ```
+
+### GitHub releases
+
+- **`karaone-cache`:** the preprocessed Kara One files for all 14 people, with SHA256 checksums. Upload them as a Kaggle dataset, inside a `cache/` folder, to skip the download.
+- **`v4-base-backbones`:** v4's three pretrained JEPA backbones.
 
 ### Running v6 on Kaggle
 

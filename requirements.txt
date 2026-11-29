@@ -1,0 +1,7 @@
+# Tested with Python 3.13, torch 2.10 (Kaggle images: torch 2.11 + CUDA)
+numpy>=1.26
+scipy>=1.11
+scikit-learn>=1.4
+pandas>=2.1
+torch>=2.4
+threadpoolctl>=3.2   # standard_compare.py only

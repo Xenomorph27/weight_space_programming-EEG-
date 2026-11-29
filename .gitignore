@@ -6,3 +6,7 @@ __pycache__/
 datasets/*/_archives/
 experiment_inputs/inputs/
 *.tar.bz2
+# local smoke-test output and scratch
+kaggle/work/
+work/
+experiment_inputs.zip
