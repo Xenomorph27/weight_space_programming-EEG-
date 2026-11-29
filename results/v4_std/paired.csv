@@ -1,0 +1,9 @@
+base,new,gain_points,wins,losses,people,wilcoxon_p
+eegnet,ts-lr,8.21,14,0,14,0.0001
+ts-lr,ts-lr-rc,-3.44,2,12,14,0.0052
+scratch,jepa,2.19,9,5,14,0.2166
+jepa,jepa-cov,5.53,13,1,14,0.0002
+jepa-cov,jepa-cov-rc,-1.61,7,7,14,0.2412
+jepa-cov,msup,-1.07,5,9,14,0.2166
+ts-lr,jepa-cov,-1.68,7,7,14,0.3258
+jepa-cov,ensemble,-0.13,6,8,14,0.6698

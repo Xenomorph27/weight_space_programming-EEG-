@@ -1,0 +1,6 @@
+model,imagined,rest,imagined_minus_rest,people_above,people,wilcoxon_p,verdict
+ts-lr,15.9,12.8,3.1,12,14,0.0245,above the leak
+ts-lr-rc,12.4,10.4,2.0,8,14,0.1937,not separable from the leak
+jepa-cov,14.2,12.7,1.5,10,14,0.2676,not separable from the leak
+jepa-cov-rc,12.6,10.6,2.0,10,14,0.1189,not separable from the leak
+ensemble,14.1,12.3,1.8,8,14,0.2676,not separable from the leak
