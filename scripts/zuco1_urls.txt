@@ -1,0 +1,106 @@
+https://osf.io/download/s6xbr/	scripts/read_mat_files.py
+https://osf.io/download/mksxg/	scripts/Matlab_scripts/firstLevel_TSR.m
+https://osf.io/download/gan9v/	scripts/Matlab_scripts/firstLevel_NR.m
+https://osf.io/download/369ur/	scripts/Matlab_scripts/firstLevel_SR.m
+https://osf.io/download/g45wm/	scripts/Matlab_scripts/prepareETData.m
+https://osf.io/download/93jn5/	scripts/Matlab_scripts/lib/wordbounds_NR.mat
+https://osf.io/download/6mpxe/	scripts/Matlab_scripts/lib/getElectrodePairs.m
+https://osf.io/download/tnq4b/	scripts/Matlab_scripts/lib/RestingAlphaPeak.m
+https://osf.io/download/ku8ae/	scripts/Matlab_scripts/lib/wordbounds_SNR.mat
+https://osf.io/download/74w3x/	scripts/Matlab_scripts/lib/SyncET2EEG.m
+https://osf.io/download/59utd/	scripts/Matlab_scripts/lib/wordbounds_TSR.mat
+https://osf.io/download/38ytg/	scripts/Matlab_scripts/lib/eye-eeg-master/eegplugin_eye_eeg.m
+https://osf.io/download/wgxyk/	scripts/Matlab_scripts/lib/eye-eeg-master/applytochannels.m
+https://osf.io/download/vhuc4/	scripts/Matlab_scripts/lib/eye-eeg-master/detecteyemovements.m
+https://osf.io/download/zar2b/	scripts/Matlab_scripts/lib/eye-eeg-master/checksync.m
+https://osf.io/download/ztmj2/	scripts/Matlab_scripts/lib/eye-eeg-master/_changelog_v081.txt
+https://osf.io/download/xedvk/	scripts/Matlab_scripts/lib/eye-eeg-master/parsetobii.m
+https://osf.io/download/5b7d3a86c252f70017e1cc37/	scripts/Matlab_scripts/lib/eye-eeg-master/parsesmi.m
+https://osf.io/download/t95dw/	scripts/Matlab_scripts/lib/eye-eeg-master/eyetrackerica.m
+https://osf.io/download/npcdu/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_applytochannels.m
+https://osf.io/download/5b7d3a8799a6cb001b4bcbae/	scripts/Matlab_scripts/lib/eye-eeg-master/parseeyelink.m
+https://osf.io/download/5b7d3a8ac252f70018e18557/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_checksync.m
+https://osf.io/download/5b7d3a8a99a6cb001d4c0242/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_detecteyemovements.m
+https://osf.io/download/pa6de/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_importeyetracker.m
+https://osf.io/download/nc3q9/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_eyetrackerica.m
+https://osf.io/download/5b7d3a8dc252f70017e1cc4f/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_parseeyelink.m
+https://osf.io/download/5b7d3a8fc252f70017e1cc53/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_parsesmi.m
+https://osf.io/download/7xskc/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_parsetobii.m
+https://osf.io/download/5b7d3a90c252f70016e19f43/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_ploteyemovements.m
+https://osf.io/download/gazd4/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_rej_eyecontin.m
+https://osf.io/download/5b7d3a90c252f70018e1855c/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_ploteventrate.m
+https://osf.io/download/5b7d3a92c252f70018e18560/	scripts/Matlab_scripts/lib/eye-eeg-master/pop_rej_eyeepochs.m
+https://osf.io/download/yb4d2/	scripts/Matlab_scripts/lib/eye-eeg-master/rej_eyecontin.m
+https://osf.io/download/4y8xz/	scripts/Matlab_scripts/lib/eye-eeg-master/synchronize.m
+https://osf.io/download/7qtsb/	scripts/Matlab_scripts/lib/eye-eeg-master/cleantriggers.m
+https://osf.io/download/jtdwb/	scripts/Matlab_scripts/lib/eye-eeg-master/addevents.m
+https://osf.io/download/pgzxb/	scripts/Matlab_scripts/lib/eye-eeg-master/binsacc.m
+https://osf.io/download/5b7d3a9ac252f70019e1951e/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_calcvisangle.m
+https://osf.io/download/eh8gv/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_applytochannels.m
+https://osf.io/download/w5vzh/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_checksync.m
+https://osf.io/download/5b7d3a9e99a6cb001a4bc5d1/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_eyetrackerica.m
+https://osf.io/download/fupbv/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_detecteyemovements.m
+https://osf.io/download/5b7d3a9fc252f70017e1cc78/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_loadeyetracker.m
+https://osf.io/download/5b7d3a9fc252f70016e19f62/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_parser.m
+https://osf.io/download/5b7d3aa0c252f70017e1cc7f/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_ploteventrate.m
+https://osf.io/download/jzd7u/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_ploteyemovements.m
+https://osf.io/download/ucxz8/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_rej_eyeepochs.m
+https://osf.io/download/5b7d3aa3c252f70016e19f67/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_rej_eyecontin.m
+https://osf.io/download/5b7d3aa399a6cb001a4bc5d8/	scripts/Matlab_scripts/lib/eye-eeg-master/dlg_syncsettings.m
+https://osf.io/download/nswje/	scripts/Matlab_scripts/lib/eye-eeg-master/findmatchingevents.m
+https://osf.io/download/fdzv5/	scripts/Matlab_scripts/lib/eye-eeg-master/findsequence2.m
+https://osf.io/download/zpw2g/	scripts/Matlab_scripts/lib/eye-eeg-master/geticvariance.m
+https://osf.io/download/5b7d3aa899a6cb001d4c0275/	scripts/Matlab_scripts/lib/eye-eeg-master/hist2d.m
+https://osf.io/download/9qm2w/	scripts/Matlab_scripts/lib/eye-eeg-master/mergesacc.m
+https://osf.io/download/yg45b/	scripts/Matlab_scripts/lib/eye-eeg-master/microsacc_plugin.m
+https://osf.io/download/4qkxa/	scripts/Matlab_scripts/lib/eye-eeg-master/parseq.m
+https://osf.io/download/5b7d3aab99a6cb001c4bd711/	scripts/Matlab_scripts/lib/eye-eeg-master/ploteventrate.m
+https://osf.io/download/eguwm/	scripts/Matlab_scripts/lib/eye-eeg-master/ploteyemovements.m
+https://osf.io/download/5b7d3aac99a6cb001d4c027f/	scripts/Matlab_scripts/lib/eye-eeg-master/saccpar.m
+https://osf.io/download/rcbz5/	scripts/Matlab_scripts/lib/eye-eeg-master/searchclosest.m
+https://osf.io/download/5b7d3aaf99a6cb001d4c0286/	scripts/Matlab_scripts/lib/eye-eeg-master/vecvel.m
+https://osf.io/download/cbjpn/	scripts/Matlab_scripts/lib/eye-eeg-master/velthresh.m
+https://osf.io/download/4w3ea/	scripts/Matlab_scripts/calcNewBoundsFunc.m
+https://osf.io/download/r6ewq/	scripts/Load data into Python and beyond/utils_ZuCo.py
+https://osf.io/download/38hxu/	scripts/Load data into Python and beyond/README_ZuCo_DataLoader.pdf
+https://osf.io/download/gqjsx/	scripts/Load data into Python and beyond/requirements.txt
+https://osf.io/download/wghqs/	task1- SR/Matlab files/resultsZDN_SR.mat
+https://osf.io/download/xbhry/	task1- SR/Matlab files/resultsZJS_SR.mat
+https://osf.io/download/dgfw4/	task1- SR/Matlab files/resultsZPH_SR.mat
+https://osf.io/download/gwmxd/	task1- SR/Matlab files/resultsZAB_SR.mat
+https://osf.io/download/2s7v4/	task1- SR/Matlab files/resultsZKH_SR.mat
+https://osf.io/download/d7wk6/	task1- SR/Matlab files/resultsZMG_SR.mat
+https://osf.io/download/npj7s/	task1- SR/Matlab files/resultsZGW_SR.mat
+https://osf.io/download/uvx3y/	task1- SR/Matlab files/resultsZJM_SR.mat
+https://osf.io/download/mxvq5/	task1- SR/Matlab files/resultsZKB_SR.mat
+https://osf.io/download/ap6cr/	task1- SR/Matlab files/resultsZKW_SR.mat
+https://osf.io/download/2p8zc/	task1- SR/Matlab files/resultsZDM_SR.mat
+https://osf.io/download/ax9em/	task1- SR/Matlab files/resultsZJN_SR.mat
+https://osf.io/download/8xzbc/	task2 - NR/Matlab files/resultsZDM_NR.mat
+https://osf.io/download/cnakr/	task2 - NR/Matlab files/resultsZMG_NR.mat
+https://osf.io/download/pfdh5/	task2 - NR/Matlab files/resultsZKB_NR.mat
+https://osf.io/download/jn7x9/	task2 - NR/Matlab files/resultsZJN_NR.mat
+https://osf.io/download/m7afd/	task2 - NR/Matlab files/resultsZKW_NR.mat
+https://osf.io/download/4b7dm/	task2 - NR/Matlab files/resultsZGW_NR.mat
+https://osf.io/download/9s6az/	task2 - NR/Matlab files/resultsZKH_NR.mat
+https://osf.io/download/5p4yd/	task2 - NR/Matlab files/resultsZJM_NR.mat
+https://osf.io/download/pc9hk/	task2 - NR/Matlab files/resultsZDN_NR.mat
+https://osf.io/download/uzve3/	task2 - NR/Matlab files/resultsZAB_NR.mat
+https://osf.io/download/gsf56/	task2 - NR/Matlab files/resultsZPH_NR.mat
+https://osf.io/download/qwzr3/	task2 - NR/Matlab files/resultsZJS_NR.mat
+https://osf.io/download/963s7/	task3 - TSR/Matlab files/resultsZPH_TSR.mat
+https://osf.io/download/e7agv/	task3 - TSR/Matlab files/resultsZGW_TSR.mat
+https://osf.io/download/dywc2/	task3 - TSR/Matlab files/resultsZMG_TSR.mat
+https://osf.io/download/np5jf/	task3 - TSR/Matlab files/resultsZJS_TSR.mat
+https://osf.io/download/p2s9g/	task3 - TSR/Matlab files/resultsZKH_TSR.mat
+https://osf.io/download/rp5vc/	task3 - TSR/Matlab files/resultsZKB_TSR.mat
+https://osf.io/download/q5kp7/	task3 - TSR/Matlab files/resultsZKW_TSR.mat
+https://osf.io/download/u5mtw/	task3 - TSR/Matlab files/resultsZDN_TSR.mat
+https://osf.io/download/58mfb/	task3 - TSR/Matlab files/resultsZAB_TSR.mat
+https://osf.io/download/a5tdx/	task3 - TSR/Matlab files/resultsZDM_TSR.mat
+https://osf.io/download/cukde/	task3 - TSR/Matlab files/resultsZJN_TSR.mat
+https://osf.io/download/83vjz/	task3 - TSR/Matlab files/resultsZJM_TSR.mat
+https://osf.io/download/yj4ex/	task_materials/duplicate_sentences.csv
+https://osf.io/download/2r95j/	task_materials/relations_labels_task3.csv
+https://osf.io/download/6rvhz/	task_materials/sentiment_labels_task1.csv
+https://osf.io/download/tu6yx/	task_materials/relations_labels_task2.csv

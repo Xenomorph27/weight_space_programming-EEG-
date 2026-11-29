@@ -1,0 +1,13 @@
+{
+  "id": "barnakroynandy/eeg-pull-karaone-2",
+  "title": "eeg-pull-karaone-2",
+  "code_file": "pull.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": []
+}

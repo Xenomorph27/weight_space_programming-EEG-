@@ -1,0 +1,4 @@
+[get ] bci2020_track3/nm000113_v1.0.0.zip
+curl: (56) Recv failure: Connection was reset
+[FAIL] bci2020_track3/nm000113_v1.0.0.zip from https://data.nemar.org/nm000113/v1.0.0.zip
+[get ] feis/FEIS-v1.1.zip

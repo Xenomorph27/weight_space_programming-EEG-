@@ -1,0 +1,8 @@
+# local Python environment (4.4 GB, rebuildable)
+.venv-gpu/
+__pycache__/
+*.pyc
+# raw and cached EEG data: too large for git (>100 MB files) and Kara One is licensed for academic use only
+datasets/*/_archives/
+experiment_inputs/inputs/
+*.tar.bz2

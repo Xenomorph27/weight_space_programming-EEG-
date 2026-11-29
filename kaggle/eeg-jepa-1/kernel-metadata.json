@@ -1,0 +1,16 @@
+{
+  "id": "barnakroy/eeg-jepa-1",
+  "title": "EEG_JEPA_1",
+  "code_file": "eeg_jepa_1.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [
+    "abdulkareembageri/imagined-speech-eeg-signal-bci2020",
+    "eddieguo1128/feis-data"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

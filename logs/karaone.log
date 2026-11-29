@@ -1,0 +1,4 @@
+[get ] karaone/MM05.tar.bz2
+curl: (56) Recv failure: Connection was reset
+[FAIL] karaone/MM05.tar.bz2 from https://www.cs.toronto.edu/~complingweb/data/karaOne/MM05.tar.bz2
+[get ] karaone/MM08.tar.bz2
