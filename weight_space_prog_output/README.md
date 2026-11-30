@@ -6,7 +6,7 @@ This folder holds:
 - the methods report: [`weight_space_changes.pdf`](weight_space_changes.pdf)
 - inference code for the packaged per-participant models.
 
-**Get the models.** The model files are too large for git and are published as a release. Download `wsp_v4_models.zip` and `wsp_v5_models.zip` from the [`wsp-v1` release](https://github.com/Xenomorph27/weight_space_programming-EEG-/releases/tag/wsp-v1) and unzip both here, so that `v4/` and `v5/` sit next to `predict.py`. The same release has the per-fold held-out predictions (`wsp_heldout_predictions.zip`) behind every number in the paper.
+**Get the models.** The model files are too large for git and are published as a release. Download `best_v4_frozen.zip` and `best_v5_ensemble.zip` from the [`best-models` release](https://github.com/Xenomorph27/weight_space_programming-EEG-/releases/tag/best-models) (the same files are `wsp_v4_models.zip` and `wsp_v5_models.zip` in [`wsp-v1`](https://github.com/Xenomorph27/weight_space_programming-EEG-/releases/tag/wsp-v1)) and unzip both here, so that `v4/` and `v5/` sit next to `predict.py`. The same release has the per-fold held-out predictions (`wsp_heldout_predictions.zip`) behind every number in the paper.
 
 ## Results
 

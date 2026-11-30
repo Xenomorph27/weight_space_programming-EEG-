@@ -81,7 +81,7 @@ These are held-out balanced accuracies (%) over 3 × 5 within-participant shuffl
 
 ## Models
 
-Two model families are finished and packaged, both in release [`wsp-v1`](../../releases/tag/wsp-v1). Scores are held-out balanced accuracy over 3 × 5 within-participant shuffled folds, 14 people, imagined window. Chance is 14.3% for phonemes and 25% for words.
+Two model families are finished and packaged. The best of each is in the latest release, [`best-models`](../../releases/tag/best-models). Every model file is in [`wsp-v1`](../../releases/tag/wsp-v1). Scores are held-out balanced accuracy over 3 × 5 within-participant shuffled folds, 14 people, imagined window. Chance is 14.3% for phonemes and 25% for words.
 
 ### v4 frozen: best for phonemes (19.77%; words 29.55%)
 
@@ -108,7 +108,8 @@ The v4 JEPA transformer is **frozen**, and new per-person classifiers are fitted
 
 | Item | Status |
 |---|---|
-| v4 weight edits (branch scaling, class intercepts) and v5 edits | evaluated; per-fold predictions in `wsp-v1` (`wsp_heldout_predictions.zip`); not packaged as models |
+| v4 frozen with ridge phoneme heads (alternative, 15.14% phonemes) | packaged in `wsp-v1` (`v4_frozen_alt_ridge_phoneme_heads.zip`) |
+| v4 weight edits (branch scaling, class intercepts) and v5 edits | evaluated; per-fold predictions in `wsp-v1` (`wsp_heldout_predictions.zip`); no model files, because the original fine-tuned v4 hybrids they edit were never saved |
 | Frozen v4 features | release [`frozen-v4-features`](../../releases/tag/frozen-v4-features); inputs for rebuilding the v4 frozen heads, not a model |
 | v1–v4 fine-tuned networks (EEGNet, JEPA, jepa-cov, multi-subject) | never saved; only their scores exist |
 | v6 (shared weights across people) | code built and tested; not run on Kara One |
@@ -171,13 +172,14 @@ Full runs on real data expect the cache in `./work/cache/` (or under `/kaggle/in
 
 | Release | Contents |
 |---|---|
-| [`wsp-v1`](../../releases/tag/wsp-v1) **(latest)** | weight-space programming: packaged v4 models (frozen JEPA checkpoints and per-participant readouts) and v5 ensembles, per-fold held-out predictions, paper (PDF), `accuracy.csv`, checksums |
+| [`best-models`](../../releases/tag/best-models) **(latest)** | only the best model of each family: `best_v4_frozen.zip` (19.77% phonemes) and `best_v5_ensemble.zip` (30.23% words), with `accuracy.csv` and checksums |
+| [`wsp-v1`](../../releases/tag/wsp-v1) | the full weight-space study: every model (the best v4 and v5, plus the alternative v4 frozen ridge phoneme heads), per-fold held-out predictions, the paper (PDF), `accuracy.csv`, checksums |
 | [`frozen-v4-features`](../../releases/tag/frozen-v4-features) | the weight-space study's frozen v4 features (JEPA and tangent-space features, per trial, imagined and rest windows) and per-trial held-out predictions under shuffled and blocked folds |
 | [`karaone-cache`](../../releases/tag/karaone-cache) | preprocessed Kara One for all 14 people (`karaone3_<ID>.npz`, about 750 MB total, with SHA256 checksums) |
 | [`v4-base-backbones`](../../releases/tag/v4-base-backbones) | v4's three pretrained JEPA backbones (base size, one per person group) |
 | *(later)* | fine-tuned networks from v4 large and v5 large |
 
-Unzip the `wsp-v1` model archives into `weight_space_prog_output/` to use `predict.py`.
+Unzip the `best-models` archives (or the `wsp-v1` model archives) into `weight_space_prog_output/` to use `predict.py`.
 
 ## How results are evaluated
 
