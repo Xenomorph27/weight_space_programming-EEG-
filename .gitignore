@@ -15,6 +15,6 @@ weight_space_prog_output/v4/
 weight_space_prog_output/v5/
 standard_results/v4/
 standard_results/v5/
-# intermediate frozen-feature caches and an earlier copy of the packaged v4 models (not published)
+# frozen features: in release frozen-v4-features; an earlier copy of the packaged v4 models (not published)
 frozen_v4_results/
 results/v4_frozen_phoneme_decoder/

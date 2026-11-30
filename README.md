@@ -135,6 +135,7 @@ Full runs on real data expect the cache in `./work/cache/` (or under `/kaggle/in
 | Release | Contents |
 |---|---|
 | [`wsp-v1`](../../releases/tag/wsp-v1) **(latest)** | weight-space programming: packaged v4 models (frozen JEPA checkpoints and per-participant readouts) and v5 ensembles, per-fold held-out predictions, paper (PDF), `accuracy.csv`, checksums |
+| [`frozen-v4-features`](../../releases/tag/frozen-v4-features) | the weight-space study's frozen v4 features (JEPA and tangent-space features, per trial, imagined and rest windows) and per-trial held-out predictions under shuffled and blocked folds |
 | [`karaone-cache`](../../releases/tag/karaone-cache) | preprocessed Kara One for all 14 people (`karaone3_<ID>.npz`, about 750 MB total, with SHA256 checksums) |
 | [`v4-base-backbones`](../../releases/tag/v4-base-backbones) | v4's three pretrained JEPA backbones (base size, one per person group) |
 | *(later)* | fine-tuned networks from v4 large and v5 large |
