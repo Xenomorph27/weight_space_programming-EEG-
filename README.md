@@ -77,7 +77,7 @@ These are held-out balanced accuracies (%) over 3 × 5 within-participant shuffl
 | v5 | decode inside each block, classic models, ensemble, muscle check | run, headline above |
 | **v6** | **shared + personal weights across all 14 people** (multi-task kernel logistic regression), zero-shot and few-shot | built, solver-checked and synthetic-tested; **not yet run on Kara One** |
 | **Weight-space programming** | output-weight edits and frozen readouts on v4 and v5; packaged per-participant models | **done**: paper, models and predictions in release `wsp-v1` |
-| v4 large / v5 large | large JEPA transformer (about 6.9M parameters); every trained network saved for weight-space experiments | built, smoke-tested; to run on Kaggle |
+| v4 large / v5 large | large JEPA transformer (about 6.9M parameters), GPU-server editions for A100-class GPUs, end to end; v5 large runs the full 3 × 5 protocol with pretraining, covariance and < 30 Hz controls; every network saved | built, smoke-tested; ready to run |
 
 ## Models
 
@@ -113,7 +113,7 @@ The v4 JEPA transformer is **frozen**, and new per-person classifiers are fitted
 | Frozen v4 features | release [`frozen-v4-features`](../../releases/tag/frozen-v4-features); inputs for rebuilding the v4 frozen heads, not a model |
 | v1–v4 fine-tuned networks (EEGNet, JEPA, jepa-cov, multi-subject) | never saved; only their scores exist |
 | v6 (shared weights across people) | code built and tested; not run on Kara One |
-| v4 large / v5 large | code built and smoke-tested; not run |
+| v4 large / v5 large | GPU-server notebooks built and smoke-tested; not run yet ([how to run](#large-runs-on-a-gpu-server)) |
 
 **Which to use:** v4 frozen for phonemes, and v5 for words (`weight_space_prog_output/predict.py --model v4|v5`). Both carry the caveats above: the phoneme gains depend on 30–45 Hz, and every configuration was selected on the same 14 people.
 
@@ -123,9 +123,10 @@ The v4 JEPA transformer is **frozen**, and new per-person classifiers are fitted
 ARCHITECTURE.md            full technical write-up (start here)
 kaggle/
   eeg_jepa_1.py … _6.py    one script per version; "# %%" cells, built into notebooks
-  eeg_jepa_4_large.py      v4 at large size, one person group per run, resumable
-  eeg_jepa_4_large_results.py   merges the v4 large group outputs
-  eeg_jepa_5_large.py      v5 protocol with the large JEPA, resumable
+  eeg_jepa_4_large.py      v4 at large size: GPU-server edition, all groups in one run, resumable
+  eeg_jepa_4_large_results.py   merges v4 large outputs when groups ran on separate GPUs
+  eeg_jepa_5_large.py      v5 protocol in full with the large JEPA and controls: GPU-server edition, resumable
+  tools/                   builder for the two large scripts (make_large_gpu.py) and its parts
   standard_compare.py      weight-space experiment: base vs edited models on identical folds (writes standard_results/)
   v4_*.py, v5_*.py         weight-space edits, frozen-feature readouts, low-pass control, task router
   build_notebook.py        .py → .ipynb
@@ -151,8 +152,20 @@ scripts/, logs/            dataset download scripts and logs
 
    Without a cache, turn Internet on and the notebook downloads Kara One itself (45–80 minutes).
 3. Run all.
-   - The large notebooks stop before the 12-hour limit. Run them again with their own output attached to continue.
+   - On Kaggle, set `EEG_BUDGET_H` to 11 in the large notebooks' Settings cell. Then run them again with their own output attached to continue.
    - See [ARCHITECTURE.md §13](ARCHITECTURE.md#13-repository-layout-and-how-to-run) for the order and the checks to read.
+
+### Large runs on a GPU server
+
+`eeg_jepa_4_large.ipynb` and `eeg_jepa_5_large.ipynb` are built for A100 / H100-class GPUs and run on Kaggle, Colab or any Linux server.
+
+1. Open the notebook and review the **Settings** cell:
+   - `EEG_DATA`: `raw` downloads Kara One from Toronto and preprocesses it; `release` uses the checksum-verified GitHub cache, which is faster.
+   - `EEG_GROUPS`, `EEG_BUDGET_H` and the save options.
+2. Run all. Download, preprocessing, JEPA pretraining, training and results all happen in one go. Rerunning resumes.
+3. Run v5 large after v4 large, with the same `EEG_OUT`, or with v4 large's output under `EEG_INPUT`. It reuses the pretrained JEPAs.
+
+Details, controls and rough timings: [ARCHITECTURE.md](ARCHITECTURE.md#large-runs-v4-large-v5-large-gpu-server-editions).
 
 ### Locally
 

@@ -538,9 +538,10 @@ EEG/
 │   └── research/                      notes on RL layers and time-frequency front ends
 ├── kaggle/
 │   ├── eeg_jepa_1.py … eeg_jepa_6.py  one script per version (Jupytext-style # %% cells)
-│   ├── eeg_jepa_4_large.py            v4 at large size, one group per run, resumable (built as _g0/_g1/_g2)
+│   ├── eeg_jepa_4_large.py            v4 at large size, GPU-server edition, all groups, resumable
 │   ├── eeg_jepa_4_large_results.py    merges the v4 large group outputs
-│   ├── eeg_jepa_5_large.py            v5 protocol with the large JEPA, resumable
+│   ├── eeg_jepa_5_large.py            v5 protocol in full with the large JEPA and controls, GPU edition
+│   ├── tools/make_large_gpu.py        builds both large scripts from v4/v5 (edit tools/*, then rebuild)
 │   ├── build_notebook.py              .py → .ipynb
 │   ├── tests/
 │   │   ├── leak_test.py               v4 synthetic leak test
@@ -577,45 +578,63 @@ EEG/
    6. the few-shot curve
    7. the blocked folds.
 
-### Large runs for the weight-space experiment
+### Large runs (v4 large, v5 large): GPU-server editions
 
-These produce trained **large** JEPA transformers for weight-space experiments:
+These produce trained **large** JEPA transformers and evaluate them:
 - dim 256, depth 8, 8 heads, about 6.9M parameters
-- the v2 "large" setting, pretraining lr 2e-4, EMA 0.998.
+- the v2 "large" setting: pretraining lr 2e-4, EMA 0.998.
 
-| Notebook | What it does | Estimated GPU time |
+Both are built for a big GPU (A100, H100, L40S) and also run on smaller ones. Each notebook does everything end to end: download, preprocessing, pretraining, training, evaluation and results.
+
+| Notebook | What it runs |
+|---|---|
+| `eeg_jepa_4_large.ipynb` | v4 unchanged in method (every model, the 11-way blocked protocol, rest nulls, checks), large size, **all 3 person groups in one run** |
+| `eeg_jepa_5_large.ipynb` | v5's protocol **in full** (3 × 5 shuffled folds plus blocked folds), with `ts-lr`, `scratch`, `jepa`, `jepa-cov`, `jepa-cov-low` (input and covariance bands below 30 Hz) and `ens-l`, on both windows |
+| `eeg_jepa_4_large_results.ipynb` | merges v4 large outputs, only when groups were run separately |
+
+The v5 large checks:
+- **regression:** `ts-lr` must reproduce v5's table, since it uses the same code and the same 3 × 5 folds
+- **pretraining:** `scratch` → `jepa`
+- **covariance stream:** `jepa` → `jepa-cov`
+- **muscle:** `jepa-cov-low` → `jepa-cov`.
+
+**Pre-declared:** `jepa-cov` against `ts-lr`, pooled net gain (imagined gain − rest gain); and `ens-l` against v5's `ens`.
+
+**What changed for big GPUs.** The method, folds and seeds are unchanged.
+- **bf16 and TF32:** bf16 mixed precision with no loss scaling, and TF32 matrix multiplies, where the GPU supports them.
+- **Data on the GPU:** each person's recordings and trials stay on the GPU, and training crops are cut there. The random draws are the same, so the crops are identical: the smoke-test scores match the earlier version exactly.
+- **Faster inference and covariances:** inference batches of 256, and covariance batches of 256.
+- **Parallel data preparation:** download and preprocessing of several people at once (`EEG_DL_WORKERS`). The raw preprocessing writes each cache file atomically.
+- **Two data paths:** `EEG_DATA=raw` downloads from the University of Toronto and preprocesses; `EEG_DATA=release` downloads the GitHub cache release, SHA256-checked.
+- **Any platform:** Kaggle, Colab or any Linux server. `EEG_OUT` and `EEG_INPUT` override the detected paths.
+- **One run, resumable:**
+  - Finished people, pretrained JEPAs and multi-subject models are reused from the output folder, or from earlier outputs under `INPUT`. v5 large also reuses v4 large's JEPAs.
+  - `EEG_GROUPS` splits the groups over several GPUs.
+  - `EEG_BUDGET_H` stops a run before a time limit.
+- **A Settings cell at the top** of each notebook sets all of this.
+
+**Saved:**
+- every trained network: `weights/<person>/…pt`, float16 by default (`EEG_SAVE_FP32=1` for float32), with its trial indices. v5 large saves the networks of the repeats listed in `EEG_SAVE_REPEATS` (default `0`).
+- the full pretrained JEPAs
+- test-fold probabilities
+- `results.csv` and the tables.
+
+**Rough cost on one A100 (estimates, not measured):**
+
+| Run | Time | Output |
 |---|---|---|
-| `eeg_jepa_4_large_g0`, `_g1`, `_g2` | v4 unchanged (every model, the 11-way blocked protocol, nulls and checks) at large size, **one person group per notebook** (5, 5 and 4 people) | about 10–14 h per group, so one or two runs each |
-| `eeg_jepa_4_large_results` | merges the group outputs and prints v4's full tables over all 14 people | minutes, CPU |
-| `eeg_jepa_5_large` | v5's within-block protocol, first repeat (5 folds), with `ts-lr`, `jepa` and `jepa-cov` (large) on both windows; all three groups in one notebook | about 8–12 h, plus pretraining if v4 large outputs are not attached |
+| v4 large | about 8–12 h | about 7 GB |
+| v5 large | about 15–25 h (5 deep models × 2 windows × 15 folds × 2 tasks per person, plus blocked folds) | about 30 GB with repeat-0 networks in float16 |
 
-**How the parts work:**
-- Each notebook stops starting new people when an 11-hour budget is near, and prints `NOT FINISHED. Still to run: […]`.
-- Run the **same** notebook again with the previous run's output attached. It reuses the pretrained JEPA (and, for v4, the multi-subject model), keeps the finished people's scores and probabilities, and continues.
-- v5 large also reuses v4 large's pretrained JEPAs (same settings, groups and seeds).
-- A file is reused only if its settings and pretraining people match exactly.
-- All of this was smoke-tested, including a stop and resume, on 29 November 2026.
+Several GPUs: run one group per GPU with `EEG_GROUPS`.
 
-**Saved per trained network:** `weights/<person>/<window>_<model>_fold<k>.pt` (v4) or `weights/<person>/<task>_<window>_<model>_fold<k>.pt` (v5). Each file is a dict with:
-- `model`, `window` (and `task`), `fold`
-- `cfg`, the class names
-- the `train`, `val` and `test` trial indices
-- `state`: the `state_dict` in float16, about 14 MB.
-
-**Also saved:**
-- `jepa_full_g<g>.pt`: the whole pretrained JEPA (context and target encoders, predictor)
-- `jepa_backbone_g<g>.pt`
-- `msup_g<g>.pt` (v4)
-- `probs_<person>.npz`: test-fold class probabilities.
-
-**Output size:** about 0.5 GB per person, under Kaggle's 20 GB output limit per run.
-
-**Total GPU time:** roughly 40–50 hours, which may exceed one week of Kaggle's free GPU quota. Check your remaining quota first.
+**Tested:**
+- Both pass smoke tests on CPU (synthetic data), including a stop and an in-place resume. The resume reuses the JEPA without pretraining again.
+- The GitHub-release data path was tested on one participant: downloaded and checksum-verified.
 
 **Recommended order:**
-1. v4 large g0, g1 and g2.
-2. Then v5 large, with all v4 large outputs attached (it skips pretraining).
-3. Then the results notebook.
+1. v4 large (`EEG_DATA=release` is fastest).
+2. v5 large, with v4 large's output folder as `EEG_INPUT` (or the same `EEG_OUT`). It reuses the pretrained JEPAs.
 
 ### Local commands
 

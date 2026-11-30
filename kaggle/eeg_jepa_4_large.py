@@ -1,13 +1,34 @@
 # %% [markdown]
-# # EEG-JEPA v4 large: Kara One, leak-controlled evaluation, large transformer
+# # EEG-JEPA v4 large: Kara One, leak-controlled evaluation, large transformer (GPU-server edition)
 #
-# **This notebook runs one person group (`GROUP`, set in the first code cell) of v4 with the large transformer** (dim 256, depth 8, 8 heads, about 6.5M parameters; the v2 "large" setting, pretraining lr 2e-4 and EMA 0.998). Everything else is v4 unchanged: the same 14 people split into the same 3 groups, the same folds, models, rest-window nulls and checks.
+# **What this is.** v4, unchanged in method, with the large transformer: dim 256, depth 8, 8 heads, about 6.9M parameters per network (the v2 "large" setting, pretraining lr 2e-4, EMA 0.998). The same 14 people are split into the same 3 groups, with the same blocked folds, models, rest-window nulls and checks. Every trained network is saved for weight-space experiments.
 #
-# **Why parts.** v4 base took 7 h; the large model is several times slower, so all of v4 large needs roughly 30-40 GPU hours. Each notebook runs one group and stops cleanly before Kaggle's 12-hour limit (`BUDGET_H`). To finish a group, run the same notebook again with the previous run's output attached as an input: the pretrained JEPA, the multi-subject model and every finished person are reused, and it continues with the people left.
+# **Built for a big GPU** (A100, H100, L40S; it also runs on smaller ones):
+# - one run covers all 3 groups end to end: download, preprocessing, JEPA pretraining, the multi-subject stage, every person, results
+# - bf16 mixed precision and TF32 on GPUs that support them
+# - each person's recordings and trials stay on the GPU; training crops are cut there, with the same random draws as before
+# - people are downloaded and preprocessed in parallel (`EEG_DL_WORKERS`, default 4)
+# - runs on Kaggle, Colab or any Linux GPU server; paths are detected (`EEG_OUT`, `EEG_INPUT` override them)
 #
-# **Saved for weight-space experiments** (`weights/<person>/<window>_<model>_fold<k>.pt`): every trained network (eegnet, scratch, jepa, jepa-cov, jepa-cov-rc, msup on the imagined window, and the rest-window nulls), in float16, with its train / validation / test trial indices. Also `jepa_full_g<g>.pt` (the whole pretrained JEPA: context encoder, target encoder, predictor), `jepa_backbone_g<g>.pt`, `msup_g<g>.pt`, and `probs_<person>.npz` (test-fold class probabilities of every model).
+# **Settings** (environment variables, or edit the first code cell):
 #
-# **Caution.** v4's 11-way task includes the block shortcut found later (phoneme block, then word block). Use this as a record of v4 at large size, and v5 large for fair numbers.
+# | Variable | Default | Meaning |
+# |---|---|---|
+# | `EEG_DATA` | `raw` | `raw`: download Kara One from the University of Toronto (about 24 GB) and preprocess. `release`: download this project's preprocessed cache from GitHub (about 750 MB, SHA256-checked). |
+# | `EEG_GROUPS` | `all` | `0`, `1`, `2` or e.g. `0,2`: run only those person groups. Use it to spread groups over several GPUs, then merge with `eeg_jepa_4_large_results`. |
+# | `EEG_BUDGET_H` | `inf` | stop starting new people after this many hours (set 11 on Kaggle) |
+# | `EEG_SAVE_FP32` | off | `1`: save networks in float32 instead of float16 |
+#
+# **Resumable.** Finished people, pretrained JEPAs and multi-subject models are reused from the output folder, or from an earlier run's output placed under `INPUT`. Rerunning continues where it stopped.
+#
+# **Saved:**
+# - `weights/<person>/<window>_<model>_fold<k>.pt`: every trained network (eegnet, scratch, jepa, jepa-cov, jepa-cov-rc, msup, and the rest-window nulls), with its train, validation and test trial indices
+# - `jepa_full_g<g>.pt`: the whole pretrained JEPA
+# - `jepa_backbone_g<g>.pt`, `msup_g<g>.pt`
+# - `probs_<person>.npz`: test-fold class probabilities
+# - `results.csv` and the v4 tables
+#
+# **Caution.** v4's 11-way task includes the Kara One block shortcut (phoneme block, then word block). Treat this as a record of v4 at large size, and use v5 large for fair numbers.
 #
 # ---
 # *v4 description, unchanged:*
@@ -50,8 +71,24 @@
 # - `headline.csv`: imagined − rest, per model
 # - `paired.csv`: step-by-step gains on the imagined window
 
+# %% [markdown]
+# ## 0. Settings
+# Edit the values below, or set the same environment variables before starting. Everything else is automatic.
+
 # %%
-import contextlib, copy, glob, math, os, random, subprocess, time, traceback, warnings
+import os
+os.environ.setdefault("EEG_DATA", "raw")         # "raw": download from U Toronto and preprocess; "release": GitHub cache
+os.environ.setdefault("EEG_GROUPS", "all")       # "all", or "0" / "1" / "2" / "0,2" to split groups across GPUs
+os.environ.setdefault("EEG_BUDGET_H", "inf")     # stop starting new people after this many hours (11 on Kaggle)
+os.environ.setdefault("EEG_DL_WORKERS", "4")     # people downloaded and preprocessed at the same time
+os.environ.setdefault("EEG_SAVE_FP32", "0")      # "1": save networks in float32 instead of float16
+os.environ.setdefault("EEG_SAVE_REPEATS", "0")   # v5 large: repeats whose networks are saved, e.g. "0,1,2"
+# os.environ["EEG_OUT"] = "/data/eeg_out"       # output folder (default: detected per platform)
+# os.environ["EEG_INPUT"] = "/data/eeg_inputs"  # where earlier outputs or a cache may be found
+
+# %%
+import contextlib, copy, glob, hashlib, math, os, random, shutil, subprocess, tarfile, time, traceback, warnings
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np, pandas as pd, scipy.io as sio
 from scipy.signal import butter, sosfiltfilt, resample_poly
 from scipy.stats import wilcoxon
@@ -71,11 +108,32 @@ REST = int(4.5 * FS)     # rest ("clearing") window before each trial, as cached
 REF_LEN = REST - WIN     # first 1.5 s of each rest window: used only to build re-centring references
 IMAG_START = FS          # evaluated imagined window = seconds 1-4 (3 s), the same length as the null window
 COV_BANDS = [(4, 8), (8, 13), (13, 30), (30, 45)]
-OUT = "/kaggle/working" if os.path.isdir("/kaggle/working") else "./work"
+PLATFORM = "kaggle" if os.path.isdir("/kaggle/working") else "colab" if os.path.isdir("/content") else "local"
+OUT = os.environ.get("EEG_OUT") or {"kaggle": "/kaggle/working", "colab": "/content/eeg_out"}.get(PLATFORM, "./work")
+INPUT = os.environ.get("EEG_INPUT") or {"kaggle": "/kaggle/input",
+                                        "colab": "/content/drive/MyDrive/eeg_inputs"}.get(PLATFORM, "./inputs")
 CACHE = f"{OUT}/cache"
+TMP = os.environ.get("EEG_TMP", "/tmp/ko")
 os.makedirs(CACHE, exist_ok=True)
+# Where Kara One comes from (a cache found under INPUT is always used first):
+#   "raw"     - download the original recordings from the University of Toronto (about 24 GB) and preprocess here
+#   "release" - download this project's preprocessed cache from GitHub (about 750 MB, SHA256-checked).
+#               Same loader, same files; much faster.
+DATA_SOURCE = os.environ.get("EEG_DATA", "raw")
+DL_WORKERS = int(os.environ.get("EEG_DL_WORKERS", 4))     # people downloaded and preprocessed at the same time
+RUN_GROUPS = os.environ.get("EEG_GROUPS", "all")          # "all", or e.g. "0" / "1,2" to split groups across GPUs
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 AMP = DEV == "cuda"
+AMP_DTYPE = torch.bfloat16 if AMP and torch.cuda.is_bf16_supported() else torch.float16   # bf16 on A100 / H100
+if AMP:
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    torch.backends.cudnn.benchmark = True
+    _gpu = torch.cuda.get_device_properties(0)
+    print(f"GPU: {_gpu.name}, {_gpu.total_memory / 2**30:.0f} GB; mixed precision {AMP_DTYPE}; "
+          f"platform {PLATFORM}; output {OUT}", flush=True)
+else:
+    print(f"No GPU: CPU only (use EEG_SMOKE=1 for a quick test); platform {PLATFORM}; output {OUT}", flush=True)
 
 CFG = dict(
     dim=256, depth=8, heads=8, pred_dim=128, pred_depth=3, pretrain_lr=2e-4, ema=0.998,   # "large" (v2); base was 128/4/4, 5e-4, 0.996
@@ -97,11 +155,9 @@ def seed_all(s):
 
 
 seed_all(0)
-GROUP = int(os.environ.get("EEG_GROUP", 0))   # which person group this notebook runs: 0, 1 or 2
-BUDGET_H = float(os.environ.get("EEG_BUDGET_H", 11.0))   # stop starting new people after this many hours
-FIRST_PERSON_H = float(os.environ.get("EEG_FIRST_PERSON_H", 2.5))   # time guess before any person has been timed
-INPUT = os.environ.get("EEG_INPUT", "/kaggle/input")
-TAG = f"v4-large g{GROUP}"
+BUDGET_H = float(os.environ.get("EEG_BUDGET_H", "inf"))   # stop starting new people after this many hours (inf: never)
+FIRST_PERSON_H = float(os.environ.get("EEG_FIRST_PERSON_H", 1.0))   # time guess before any person has been timed
+SAVE_FP32 = os.environ.get("EEG_SAVE_FP32") == "1"   # save networks in float32 (default float16: half the size)
 T_SESSION = time.time()
 WDIR = f"{OUT}/weights"
 os.makedirs(WDIR, exist_ok=True)
@@ -111,16 +167,24 @@ CUR = {}   # the person and window being run, for naming saved weights
 
 
 def find_input(name):
+    """A file saved by an earlier run: in this run's output folder first, then anywhere under INPUT."""
+    if os.path.exists(f"{OUT}/{name}"):
+        return f"{OUT}/{name}"
     hits = sorted(glob.glob(f"{INPUT}/**/{name}", recursive=True))
     return hits[0] if hits else None
 
 
-def half_state(model):
-    return {k: (v.detach().half().cpu() if v.is_floating_point() else v.detach().cpu())
-            for k, v in model.state_dict().items()}
+def save_net(net, path, **meta):
+    """Save a trained network with its settings and trial indices (float16 unless EEG_SAVE_FP32=1)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cast = (lambda v: v.float()) if SAVE_FP32 else (lambda v: v.half())
+    state = {k: (cast(v.detach()) if v.is_floating_point() else v.detach()).cpu() for k, v in net.state_dict().items()}
+    meta = {k: torch.as_tensor(v) if isinstance(v, np.ndarray) else v for k, v in meta.items()}
+    torch.save(dict(cfg=CFG_KEY, state=state, **meta), path)
 
 
-print(DEV, torch.__version__, "SMOKE" if SMOKE else "", CFG, f"GROUP {GROUP}, budget {BUDGET_H} h")
+print(DEV, torch.__version__, "SMOKE" if SMOKE else "", CFG,
+      f"| run {'v4-large'}: groups {RUN_GROUPS}, data {DATA_SOURCE}, budget {BUDGET_H} h", flush=True)
 
 # %% [markdown]
 # ## 1. Load Kara One
@@ -173,52 +237,117 @@ KO_CLASSES = ["/diy/", "/iy/", "/m/", "/n/", "/piy/", "/tiy/", "/uw/", "gnaw", "
 N_CLS = len(KO_CLASSES)
 
 
-def load_karaone_subject(s):
+RELEASE_URL = "https://github.com/Xenomorph27/weight_space_programming-EEG-/releases/download/karaone-cache"
+RELEASE_SHA256 = {
+    "MM05": "b6f107a6a5d607f896cbc5e294bb1a6ae37249a87ce05d0e8ac2a738493a6d62", "MM08": "33c5474805e23aa0a8b5e685b3a59e2e54ed22a628dbdb4f57e0a67835d03012", "MM09": "1ab741a5137396da0ce528158dd5b981477903ec929005d3e9b82b930bdf3db5", "MM10": "47d3cb8b5ddee54c2d97e851b159968b29cb1f77b055f3eeaf3db7126d39e715", "MM11": "cf51df9184cf9611155c02e0e8dc5eecd64b66afe2353aaceb3b186a63b82c8b",
+    "MM12": "714f74f62fff29c96f3e25e10544f0407635bca551b0611578bd74c0b77100ed", "MM14": "96a9697e9bd8436564b64f46f44b6fc8f0e9ac129a148f6d9cda3e5ee9a52082", "MM15": "797e918f72ced160e832eedc657b54bffacea7ed75c6020526e69d6cae01257c", "MM16": "27321296608ca054082c2936b6c18c646c4a6755649ba092cbbf164a4801dafa", "MM18": "3cf2c7478b10679715ac4d330541cbe7e29e4b19c40cfcd02dc68892b6a39064",
+    "MM19": "b75df19e706dbd9fa5cb578aebf0f5257ffcf2b77a898a87a7e4640f21bca948", "MM20": "efe9ef30418bb0f7af546915e5873751c03e8956ea338e2ffbbe761bfb525eda", "MM21": "e96b7e54739a082d40ec4a23efc499df6f0054f5190b211d918b61cde200e4b8", "P02": "c83df59e7c80cee7d5b4c2506536f92712519c9603eec3d399e869e93ab7b432"}
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 22), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def cache_path(s):
     name = f"karaone3_{s}.npz"
     attached = glob.glob(f"{INPUT}/**/cache/{name}", recursive=True)
-    cache = attached[0] if attached else f"{CACHE}/{name}"
-    if not os.path.exists(cache):
-        tmp, arc = f"/tmp/ko/{s}", f"/tmp/ko/{s}.tar.bz2"
-        os.makedirs(tmp, exist_ok=True)
-        fetch(f"{KO_URL}/{s}.tar.bz2", arc)
-        subprocess.run(["tar", "-xjf", arc, "-C", tmp, "--wildcards",
-                        "*.set", "*.fdt", "*epoch_inds.mat", "*labels.txt"], check=True)
-        os.remove(arc)
-        setf = glob.glob(f"{tmp}/**/*.set", recursive=True)[0]
-        d = os.path.dirname(setf)
-        E = sio.loadmat(setf, squeeze_me=True, struct_as_record=False)["EEG"]
-        ch = [c.labels.upper() for c in np.atleast_1d(E.chanlocs)]
-        if isinstance(E.data, str):  # samples stored in the .fdt, channel-interleaved float32
-            raw = np.fromfile(os.path.join(d, E.data), dtype="<f4").reshape(int(E.pnts), int(E.nbchan)).T
-        else:
-            raw = np.asarray(E.data, np.float32)
-        x = bandpass_resample(raw, float(E.srate))
-        del raw
-        med, sc = robust_stats(x)
-        ep = sio.loadmat(os.path.join(d, "epoch_inds.mat"))
-        starts = lambda key: [int(np.asarray(v).ravel().astype(np.int64)[0]) for v in ep[key].ravel()]
-        think, clear = starts("thinking_inds"), starts("clearing_inds")
-        labels = [l.strip() for l in open(glob.glob(f"{tmp}/**/labels.txt", recursive=True)[0]) if l.strip()]
-        assert len(think) == len(labels), (s, len(think), len(labels))
-        to128 = lambda a: int(round((a - 1) * FS / float(E.srate)))   # 1-based MATLAB index -> 128 Hz sample
-        X, y, R, ok, T = [], [], [], [], []
-        for i, (a, lab) in enumerate(zip(think, labels)):
-            i0 = to128(a)
-            seg = x[:, i0:i0 + TRIAL]
-            if seg.shape[1] != TRIAL:
-                continue
-            r0 = to128(clear[i]) if len(clear) == len(think) else -1   # rest window i precedes trial i
-            rest = x[:, r0:r0 + REST] if r0 >= 0 else np.zeros((0, 0))
-            good = rest.shape == (x.shape[0], REST)
-            X.append(seg); y.append(KO_CLASSES.index(lab)); T.append(i0)
-            R.append(rest if good else np.zeros((x.shape[0], REST), np.float32)); ok.append(good)
-        np.savez(cache, ch=np.array(ch), cont=normalize(x, med, sc), X=normalize(np.stack(X), med, sc),
-                 y=np.array(y), rest=normalize(np.stack(R), med, sc), rest_ok=np.array(ok), think=np.array(T))
-        subprocess.run(["rm", "-rf", tmp])
-    z = np.load(cache)
+    return attached[0] if attached else f"{CACHE}/{name}"
+
+
+def ensure_cache(s):
+    """Make sure person s is in the cache (download and preprocess if needed). Returns the cache path."""
+    cache = cache_path(s)
+    if os.path.exists(cache):
+        return cache
+    if DATA_SOURCE == "release":
+        part = f"{CACHE}/karaone3_{s}.download"
+        fetch(f"{RELEASE_URL}/karaone3_{s}.npz", part)
+        if sha256(part) != RELEASE_SHA256[s]:
+            os.remove(part)
+            raise RuntimeError(f"{s}: checksum mismatch in the downloaded cache")
+        os.replace(part, cache)
+        return cache
+    tmp, arc = f"{TMP}/{s}", f"{TMP}/{s}.tar.bz2"
+    os.makedirs(tmp, exist_ok=True)
+    fetch(f"{KO_URL}/{s}.tar.bz2", arc)
+    with tarfile.open(arc, "r|bz2") as tf:   # streamed; keep only what the loader needs (no external tar)
+        for m in tf:
+            if m.isfile() and m.name.endswith((".set", ".fdt", "epoch_inds.mat", "labels.txt")):
+                try:
+                    tf.extract(m, tmp, filter="data")   # refuses unsafe paths
+                except TypeError:                       # Python < 3.12
+                    tf.extract(m, tmp)
+    os.remove(arc)
+    setf = glob.glob(f"{tmp}/**/*.set", recursive=True)[0]
+    d = os.path.dirname(setf)
+    E = sio.loadmat(setf, squeeze_me=True, struct_as_record=False)["EEG"]
+    ch = [c.labels.upper() for c in np.atleast_1d(E.chanlocs)]
+    if isinstance(E.data, str):  # samples stored in the .fdt, channel-interleaved float32
+        raw = np.fromfile(os.path.join(d, E.data), dtype="<f4").reshape(int(E.pnts), int(E.nbchan)).T
+    else:
+        raw = np.asarray(E.data, np.float32)
+    x = bandpass_resample(raw, float(E.srate))
+    del raw
+    med, sc = robust_stats(x)
+    ep = sio.loadmat(os.path.join(d, "epoch_inds.mat"))
+    starts = lambda key: [int(np.asarray(v).ravel().astype(np.int64)[0]) for v in ep[key].ravel()]
+    think, clear = starts("thinking_inds"), starts("clearing_inds")
+    labels = [l.strip() for l in open(glob.glob(f"{tmp}/**/labels.txt", recursive=True)[0]) if l.strip()]
+    assert len(think) == len(labels), (s, len(think), len(labels))
+    to128 = lambda a: int(round((a - 1) * FS / float(E.srate)))   # 1-based MATLAB index -> 128 Hz sample
+    X, y, R, ok, T = [], [], [], [], []
+    for i, (a, lab) in enumerate(zip(think, labels)):
+        i0 = to128(a)
+        seg = x[:, i0:i0 + TRIAL]
+        if seg.shape[1] != TRIAL:
+            continue
+        r0 = to128(clear[i]) if len(clear) == len(think) else -1   # rest window i precedes trial i
+        rest = x[:, r0:r0 + REST] if r0 >= 0 else np.zeros((0, 0))
+        good = rest.shape == (x.shape[0], REST)
+        X.append(seg); y.append(KO_CLASSES.index(lab)); T.append(i0)
+        R.append(rest if good else np.zeros((x.shape[0], REST), np.float32)); ok.append(good)
+    part = f"{CACHE}/karaone3_{s}.partial.npz"
+    np.savez(part, ch=np.array(ch), cont=normalize(x, med, sc), X=normalize(np.stack(X), med, sc),
+             y=np.array(y), rest=normalize(np.stack(R), med, sc), rest_ok=np.array(ok), think=np.array(T))
+    os.replace(part, cache)   # atomic: a crash never leaves a half-written cache
+    shutil.rmtree(tmp, ignore_errors=True)
+    return cache
+
+
+def load_karaone_subject(s):
+    z = np.load(ensure_cache(s))
     return dict(subj=s, ch=list(z["ch"]), cont=z["cont"], X=z["X"], y=z["y"],
                 rest=z["rest"], rest_ok=z["rest_ok"], think=z["think"])
 
+
+def load_all(subjects, t0):
+    """Download and preprocess people in parallel (network- and CPU-bound), then load them in a fixed order."""
+    failed = set()
+
+    def prep(s):
+        t = time.time()
+        ensure_cache(s)
+        return time.time() - t
+
+    with ThreadPoolExecutor(max(1, DL_WORKERS)) as ex:
+        futs = {ex.submit(prep, s): s for s in subjects}
+        for f in as_completed(futs):
+            s = futs[f]
+            try:
+                print(f"Kara One {s}: cache ready ({f.result():.0f}s) [{time.time() - t0:.0f}s]", flush=True)
+            except Exception as e:   # no Internet, or a bad archive
+                failed.add(s)
+                print(f"Kara One {s} skipped: {e!r}", flush=True)
+    data = []
+    for s in subjects:            # fixed order: the person groups depend on it
+        if s not in failed:
+            data.append(load_karaone_subject(s))
+            print(f"Kara One {s}: {data[-1]['X'].shape}, rest windows ok {data[-1]['rest_ok'].sum()}", flush=True)
+    return data
 
 def fake_subject(s, C, n_trials, rng):
     """Synthetic stand-in for SMOKE runs: a class-specific rhythm on channel 0."""
@@ -239,14 +368,7 @@ if SMOKE:
     rng = np.random.default_rng(0)
     DATA = [fake_subject(f"K{i}", 12, 44, rng) for i in range(4)]
 else:
-    DATA = []
-    for s in KO_SUBJ:
-        try:
-            DATA.append(load_karaone_subject(s))
-            print(f"Kara One {s}: {DATA[-1]['X'].shape}, rest windows ok {DATA[-1]['rest_ok'].sum()}  "
-                  f"[{time.time() - t0:.0f}s]", flush=True)
-        except Exception as e:  # no Internet, or a bad archive
-            print(f"Kara One {s} skipped: {e!r}", flush=True)
+    DATA = load_all(KO_SUBJ, t0)
 for d in DATA:
     o = np.argsort(d["think"], kind="stable")            # trials in time order
     for k in ("X", "y", "rest", "rest_ok", "think"):
@@ -334,15 +456,15 @@ def tri_index(C):
     return _IU[C]
 
 
-def band_masks(L):
+def band_masks(L, bands=None):
     f = torch.fft.rfftfreq(L, 1 / FS).to(DEV)
-    return torch.stack([((f >= lo) & (f < hi)).float() for lo, hi in COV_BANDS])   # (K, L//2+1)
+    return torch.stack([((f >= lo) & (f < hi)).float() for lo, hi in (bands or COV_BANDS)])   # (K, L//2+1)
 
 
-def covs_of(x):
+def covs_of(x, bands=None):
     """x (B, C, L) float32 tensor -> shrunk band covariances (B, K, C, C)."""
     L = x.shape[-1]
-    xb = torch.fft.irfft(torch.fft.rfft(x, dim=-1)[:, None] * band_masks(L)[None, :, None], n=L, dim=-1)
+    xb = torch.fft.irfft(torch.fft.rfft(x, dim=-1)[:, None] * band_masks(L, bands)[None, :, None], n=L, dim=-1)
     c = xb @ xb.transpose(-1, -2) / L
     tr = c.diagonal(dim1=-2, dim2=-1).mean(-1)[..., None, None]
     return 0.9 * c + 0.1 * tr * torch.eye(c.shape[-1], device=x.device)
@@ -362,18 +484,18 @@ def tangent(c, ref_isqrt):
 
 
 @torch.no_grad()
-def band_covs(X, bs=64):
+def band_covs(X, bs=256, bands=None):
     """X (n, C, L) numpy -> (n, K, C, C) tensor on DEV."""
     out = []
     for i in range(0, len(X), bs):
-        out.append(covs_of(torch.tensor(X[i:i + bs], dtype=torch.float32, device=DEV)))
+        out.append(covs_of(torch.tensor(X[i:i + bs], dtype=torch.float32, device=DEV), bands))
     return torch.cat(out)
 
 
-def person_ref(X):
+def person_ref(X, bands=None):
     """Reference for re-centring, from one person's trials (middle 3 s crop, no labels used): (K, C, C)."""
     m = (X.shape[-1] - WIN) // 2
-    return isqrtm(band_covs(X[:, :, m:m + WIN]).mean(0))
+    return isqrtm(band_covs(X[:, :, m:m + WIN], bands=bands).mean(0))
 
 
 def local_refs(d):
@@ -486,25 +608,26 @@ def sample_mask(C, P, rng):
 class CovHead(nn.Module):
     """Tangent-space logistic regression inside the network: band covariances, re-centred per person,
     log-mapped (fixed features, no gradient), then one linear layer to class logits."""
-    def __init__(self, C, n_cls):
+    def __init__(self, C, n_cls, bands=None):
         super().__init__()
-        n = len(COV_BANDS) * C * (C + 1) // 2
+        self.bands = bands or COV_BANDS
+        n = len(self.bands) * C * (C + 1) // 2
         self.norm, self.drop = nn.LayerNorm(n), nn.Dropout(0.3)
         self.fc = nn.Linear(n, n_cls)
         nn.init.zeros_(self.fc.weight); nn.init.zeros_(self.fc.bias)   # starts silent
 
     def forward(self, x, ref_isqrt):                # x (B, C, L); ref_isqrt (B, K, C, C)
         with torch.no_grad(), torch.autocast(DEV, enabled=False):
-            t = tangent(covs_of(x.float()), ref_isqrt).flatten(1)   # (B, K * n)
+            t = tangent(covs_of(x.float(), self.bands), ref_isqrt).flatten(1)   # (B, K * n)
         return self.fc(self.drop(self.norm(t)))
 
 
 class Classifier(nn.Module):
     """Backbone + attentive-pooling head, with optional covariance tokens and per-person subject layers."""
-    def __init__(self, backbone, n_cls, dim, C, cov=False, n_subj=0):
+    def __init__(self, backbone, n_cls, dim, C, cov=False, n_subj=0, cov_bands=None):
         super().__init__()
         self.bb = backbone
-        self.cov = CovHead(C, n_cls) if cov else None
+        self.cov = CovHead(C, n_cls, cov_bands) if cov else None
         self.subj = nn.Parameter(torch.eye(C).repeat(n_subj, 1, 1)) if n_subj else None
         self.s_emb = nn.Embedding(n_subj, dim) if n_subj else None
         if n_subj:
@@ -567,14 +690,14 @@ def jepa_steps(model, sample, steps, lr, ema0, rng, log_every=0, tag=""):
     warm = max(1, steps // 15)
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min(1, (s + 1) / warm) * 0.5 * (1 + math.cos(math.pi * min(s, steps) / steps)))
-    scaler = torch.amp.GradScaler(enabled=AMP)
+    scaler = torch.amp.GradScaler(enabled=AMP and AMP_DTYPE == torch.float16)
     log, t0 = [], time.time()
     model.train()
     for step in range(steps):
         xs, ch = sample()
-        x = torch.tensor(xs, dtype=torch.float32, device=DEV)
+        x = xs.float() if torch.is_tensor(xs) else torch.tensor(xs, dtype=torch.float32, device=DEV)
         x = x * torch.empty(x.shape[0], 1, 1, device=DEV).uniform_(0.8, 1.2)
-        with torch.autocast(DEV, dtype=torch.float16, enabled=AMP):
+        with torch.autocast(DEV, dtype=AMP_DTYPE, enabled=AMP):
             loss, tstd = model(x, ch, sample_mask(x.shape[1], WIN // PATCH, rng))
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
@@ -594,9 +717,14 @@ def pretrain(corpus, g):
     seed_all(100 + g)
     model = JEPA(len(CH_VOCAB), **CFG).to(DEV)
 
-    def sample():
-        d = corpus[rng.integers(len(corpus))]
-        return random_windows(d["cont"], CFG["pretrain_bs"], rng), ch_index(d)
+    conts = [torch.as_tensor(np.asarray(d["cont"]), device=DEV) for d in corpus]   # recordings live on the GPU
+    ar = torch.arange(WIN, device=DEV)
+
+    def sample():   # same random draws as the CPU version: identical crops
+        i = int(rng.integers(len(corpus)))
+        c = conts[i]
+        st = torch.as_tensor(rng.integers(0, c.shape[1] - WIN + 1, CFG["pretrain_bs"]), device=DEV)
+        return c[:, st[:, None] + ar].permute(1, 0, 2), ch_index(corpus[i])
 
     log = jepa_steps(model, sample, CFG["pretrain_steps"], CFG["pretrain_lr"], CFG["ema"], rng,
                      log_every=max(1, CFG["pretrain_steps"] // 20), tag=f"pretrain-g{g}")
@@ -613,21 +741,22 @@ def augment(x):
 
 
 @torch.no_grad()
-def predict(model, X, ch, s=None, bs=64):
+def predict(model, X, ch, s=None, bs=256):
+    """Mean class probabilities over 3 crops (start, middle, end). X: numpy or a tensor already on the GPU."""
     model.eval()
-    L = X.shape[-1]
-    s = np.zeros(len(X), np.int64) if s is None else s
+    Xg = X if torch.is_tensor(X) else torch.as_tensor(np.asarray(X), device=DEV)
+    L = Xg.shape[-1]
+    sg = torch.as_tensor(np.zeros(len(Xg), np.int64) if s is None else s, device=DEV)
     starts = sorted({0, (L - WIN) // 2, L - WIN})
     out = 0
     for st in starts:
         probs = []
-        for i in range(0, len(X), bs):
-            xb = torch.tensor(X[i:i + bs, :, st:st + WIN], dtype=torch.float32, device=DEV)
-            sb = torch.tensor(s[i:i + bs], device=DEV)
-            with torch.autocast(DEV, dtype=torch.float16, enabled=AMP):
-                probs.append(model(xb, ch, sb).float().softmax(-1).cpu())
+        for i in range(0, len(Xg), bs):
+            xb = Xg[i:i + bs, :, st:st + WIN].float()
+            with torch.autocast(DEV, dtype=AMP_DTYPE, enabled=AMP):
+                probs.append(model(xb, ch, sg[i:i + bs]).float().softmax(-1))
         out = out + torch.cat(probs)
-    return (out / len(starts)).numpy()
+    return (out / len(starts)).cpu().numpy()
 
 
 def fit(model, Xtr, ytr, Xva, yva, ch, seed, s_tr=None, s_va=None, epochs=None):
@@ -641,6 +770,9 @@ def fit(model, Xtr, ytr, Xva, yva, ch, seed, s_tr=None, s_va=None, epochs=None):
     LP = CFG["lp_epochs"] if pre else 0
     is_tf = isinstance(model, Classifier)
     best, best_state = -1, None
+    Xg = torch.as_tensor(np.asarray(Xtr), device=DEV)
+    Xv = torch.as_tensor(np.asarray(Xva), device=DEV)
+    ar = torch.arange(WIN, device=DEV)
     for phase, n_ep in (("lp", LP), ("ft", E - LP)):
         if n_ep <= 0:
             continue
@@ -657,24 +789,24 @@ def fit(model, Xtr, ytr, Xva, yva, ch, seed, s_tr=None, s_va=None, epochs=None):
         warm = max(1, n_ep // 10)
         sched = torch.optim.lr_scheduler.LambdaLR(
             opt, lambda e: min(1.0, (e + 1) / warm) * 0.5 * (1 + math.cos(math.pi * e / n_ep)))
-        scaler = torch.amp.GradScaler(enabled=AMP)
+        scaler = torch.amp.GradScaler(enabled=AMP and AMP_DTYPE == torch.float16)
         for ep in range(n_ep):
             model.train()
             perm = rng.permutation(len(Xtr))
             for i in range(0, len(perm), CFG["ft_bs"]):
                 idx = perm[i:i + CFG["ft_bs"]]
                 st = rng.integers(0, Xtr.shape[-1] - WIN + 1, len(idx))
-                xb = torch.tensor(np.stack([Xtr[j, :, a:a + WIN] for j, a in zip(idx, st)]),
-                                  dtype=torch.float32, device=DEV)
+                cols = (torch.as_tensor(st, device=DEV)[:, None] + ar)[:, None, :].expand(-1, Xg.shape[1], -1)
+                xb = torch.gather(Xg[torch.as_tensor(idx, device=DEV)], 2, cols).float()
                 yb = torch.tensor(ytr[idx], device=DEV)
                 sb = torch.tensor(s_tr[idx], device=DEV)
-                with torch.autocast(DEV, dtype=torch.float16, enabled=AMP):
+                with torch.autocast(DEV, dtype=AMP_DTYPE, enabled=AMP):
                     loss = F.cross_entropy(model(augment(xb), ch, sb).float(), yb, label_smoothing=0.1)
                 opt.zero_grad(set_to_none=True)
                 scaler.scale(loss).backward()
                 scaler.step(opt); scaler.update()
             sched.step()
-            acc = balanced_accuracy_score(yva, predict(model, Xva, ch, s_va).argmax(1))
+            acc = balanced_accuracy_score(yva, predict(model, Xv, ch, s_va).argmax(1))
             if acc > best:
                 best, best_state = acc, copy.deepcopy(model.state_dict())
     model.load_state_dict(best_state)
@@ -814,10 +946,8 @@ def run_model(kind, W, y, folds, ch, C, bb_pre, model_a, refs):
             m, _ = fit(m, W[tr], y[tr], W[va], y[va], ch, f, s_tr, s_va)
             p = predict(m, W[b], ch, s_te)
             if CUR:
-                os.makedirs(f"{WDIR}/{CUR['subj']}", exist_ok=True)
-                torch.save(dict(model=kind, window=CUR["window"], fold=f, cfg=CFG_KEY, classes=KO_CLASSES,
-                                train=torch.as_tensor(tr), val=torch.as_tensor(va), test=torch.as_tensor(b),
-                                state=half_state(m)), f"{WDIR}/{CUR['subj']}/{CUR['window']}_{kind}_fold{f}.pt")
+                save_net(m, f"{WDIR}/{CUR['subj']}/{CUR['window']}_{kind}_fold{f}.pt", model=kind,
+                         window=CUR["window"], fold=f, classes=KO_CLASSES, train=tr, val=va, test=b)
         P[b] = p
         accs.append(balanced_accuracy_score(y[b], p.argmax(1)))
     return P, accs
@@ -882,19 +1012,17 @@ def run_person(d, g, bb_pre, model_a):
         fold_of[b] = f
     np.savez(f"{OUT}/probs_{d['subj']}.npz", y=y, test_fold=fold_of,
              **{f"{w}|{k}": P for (s, w, k), P in PROBS.items() if s == d["subj"]})
-    open(f"{OUT}/done_{d['subj']}.txt", "w").write(TAG)
+    open(f"{OUT}/done_{d['subj']}.txt", "w").write(f"v4-large g{g}")
 
 
 T_START = time.time()
-g = GROUP
-grp = GROUPS[g]
-corpus = [d for d in DATA if all(d is not t for t in grp)]
-names = [d["subj"] for d in corpus]
-print(f"This notebook runs group {g}: test people {[d['subj'] for d in grp]}; JEPA pretrained on {names}", flush=True)
+GROUPS_RUN = [g for g in range(len(GROUPS)) if RUN_GROUPS == "all" or str(g) in RUN_GROUPS.split(",")]
+MAX_PEOPLE = int(os.environ.get("EEG_MAX_PEOPLE", 10 ** 6))   # testing only: stop after this many people
+print(f"Groups run here: {GROUPS_RUN}", flush=True)
 
 
-def load_saved(name):
-    """A file saved by an earlier run of this group, if it was made with the same settings and people."""
+def load_saved(name, names):
+    """A file saved by an earlier run, if it was made with the same settings and pretraining people."""
     path = find_input(name)
     if path is None:
         return None, None
@@ -902,75 +1030,87 @@ def load_saved(name):
     return (z, path) if z.get("cfg") == CFG_KEY and z.get("corpus") == names else (None, None)
 
 
-saved, path = load_saved(f"jepa_full_g{g}.pt")
-if saved is not None:
-    jepa_state = saved["state"]
-    print(f"group {g}: reusing the pretrained JEPA from {path}", flush=True)
-else:
-    t0 = time.time()
-    jepa_state = pretrain(corpus, g)
-    print(f"group {g}: pretraining on {len(corpus)} people done in {(time.time() - t0) / 60:.1f} min", flush=True)
-torch.save(dict(cfg=CFG_KEY, corpus=names, state=jepa_state), f"{OUT}/jepa_full_g{g}.pt")
-bb_pre = {k[4:]: v for k, v in jepa_state.items() if k.startswith("ctx.")}
-torch.save(bb_pre, f"{OUT}/jepa_backbone_g{g}.pt")
-
-saved, path = load_saved(f"msup_g{g}.pt")
-if saved is not None:
-    model_a = new_classifier(bb_pre, cov=True, n_subj=len(corpus), C=corpus[0]["X"].shape[1])
-    model_a.load_state_dict(saved["state"])
-    model_a.refs = torch.stack([person_ref(d["X"]) for d in corpus])
-    print(f"group {g}: reusing the multi-subject model from {path}", flush=True)
-else:
-    model_a = multi_subject(bb_pre, corpus, g)
-torch.save(dict(cfg=CFG_KEY, corpus=names, state=model_a.state_dict()), f"{OUT}/msup_g{g}.pt")
-
-# people finished in earlier runs of this group: keep their scores and probabilities, skip them here
+# people finished in earlier runs (this output folder, or outputs under INPUT): keep their scores, skip them
 DONE = set()
-for f in sorted(glob.glob(f"{INPUT}/**/done_*.txt", recursive=True)):
+for f in sorted(glob.glob(f"{OUT}/done_*.txt") + glob.glob(f"{INPUT}/**/done_*.txt", recursive=True)):
     subj = os.path.basename(f)[5:-4]
-    if open(f).read().strip() != TAG or subj in DONE:
+    if not open(f).read().strip().startswith("v4-large") or subj in DONE:
         continue
     DONE.add(subj)
-    rf = os.path.join(os.path.dirname(f), "results.csv")
+    folder = os.path.dirname(f)
+    rf = os.path.join(folder, "results.csv")
     if os.path.exists(rf):
         old = pd.read_csv(rf)
         RESULTS.extend(old[old.subject == subj].to_dict("records"))
-    pf = os.path.join(os.path.dirname(f), f"probs_{subj}.npz")
+    pf = os.path.join(folder, f"probs_{subj}.npz")
     if os.path.exists(pf):
         z = np.load(pf)
         for k in z.files:
             if "|" in k:
                 PROBS[(subj, *k.split("|"))] = z[k]
-        subprocess.run(["cp", pf, OUT])
-    open(f"{OUT}/done_{subj}.txt", "w").write(TAG)
+        if os.path.abspath(folder) != os.path.abspath(OUT):
+            subprocess.run(["cp", pf, OUT])
+            subprocess.run(["cp", f, OUT])
 if DONE:
-    print(f"group {g}: already finished in earlier runs, skipped here: {sorted(DONE)}", flush=True)
+    print(f"Already finished in earlier runs, skipped here: {sorted(DONE)}", flush=True)
     pd.DataFrame(RESULTS).to_csv(f"{OUT}/results.csv", index=False)
 
-times = []
-MAX_PEOPLE = int(os.environ.get("EEG_MAX_PEOPLE", 99))   # testing only: stop after this many people
-for d in grp:
-    if d["subj"] in DONE:
+times, stopped = [], False
+for g in GROUPS_RUN:
+    grp = GROUPS[g]
+    todo = [d for d in grp if d["subj"] not in DONE]
+    if not todo or stopped:
         continue
-    if len(times) >= MAX_PEOPLE:
-        break
-    used, need = (time.time() - T_SESSION) / 3600, (max(times) if times else FIRST_PERSON_H)
-    if used + need > BUDGET_H:
-        print(f"Time budget: {used:.1f} h used, the next person needs about {need:.1f} h; stopping here.", flush=True)
-        break
-    t1 = time.time()
-    with guard(f"person {d['subj']}"):
-        run_person(d, g, bb_pre, model_a)
-        DONE.add(d["subj"])
-    times.append((time.time() - t1) / 3600)
-    print(f"  {d['subj']} done in {60 * times[-1]:.0f} min, total {(time.time() - T_START) / 60:.0f} min", flush=True)
+    corpus = [d for d in DATA if all(d is not t for t in grp)]
+    names = [d["subj"] for d in corpus]
+    print(f"\ngroup {g}: test people {[d['subj'] for d in grp]}; JEPA pretrained on {names}", flush=True)
 
-LEFT = [d["subj"] for d in grp if d["subj"] not in DONE]
+    saved, path = load_saved(f"jepa_full_g{g}.pt", names)
+    if saved is not None:
+        jepa_state = saved["state"]
+        print(f"group {g}: reusing the pretrained JEPA from {path}", flush=True)
+    else:
+        t0 = time.time()
+        jepa_state = pretrain(corpus, g)
+        print(f"group {g}: pretraining on {len(corpus)} people done in {(time.time() - t0) / 60:.1f} min", flush=True)
+    if path != f"{OUT}/jepa_full_g{g}.pt":   # keep a copy in this output, so it is complete on its own
+        torch.save(dict(cfg=CFG_KEY, corpus=names, state=jepa_state), f"{OUT}/jepa_full_g{g}.pt")
+    bb_pre = {k[4:]: v for k, v in jepa_state.items() if k.startswith("ctx.")}
+    torch.save(bb_pre, f"{OUT}/jepa_backbone_g{g}.pt")
+
+    saved, path = load_saved(f"msup_g{g}.pt", names)
+    if saved is not None:
+        model_a = new_classifier(bb_pre, cov=True, n_subj=len(corpus), C=corpus[0]["X"].shape[1])
+        model_a.load_state_dict(saved["state"])
+        model_a.refs = torch.stack([person_ref(d["X"]) for d in corpus])
+        print(f"group {g}: reusing the multi-subject model from {path}", flush=True)
+    else:
+        model_a = multi_subject(bb_pre, corpus, g)
+    if path != f"{OUT}/msup_g{g}.pt":
+        torch.save(dict(cfg=CFG_KEY, corpus=names, state=model_a.state_dict()), f"{OUT}/msup_g{g}.pt")
+
+    for d in todo:
+        used, need = (time.time() - T_SESSION) / 3600, (max(times) if times else FIRST_PERSON_H)
+        if used + need > BUDGET_H or len(times) >= MAX_PEOPLE:
+            print(f"Stopping: {used:.1f} h used (budget {BUDGET_H} h) or the people limit was reached.", flush=True)
+            stopped = True
+            break
+        t1 = time.time()
+        with guard(f"person {d['subj']}"):
+            run_person(d, g, bb_pre, model_a)
+            DONE.add(d["subj"])
+        times.append((time.time() - t1) / 3600)
+        print(f"  {d['subj']} done in {60 * times[-1]:.0f} min, total {(time.time() - T_START) / 60:.0f} min", flush=True)
+    del jepa_state, bb_pre, model_a
+    if DEV == "cuda":
+        torch.cuda.empty_cache()
+
+LEFT = [d["subj"] for g in GROUPS_RUN for d in GROUPS[g] if d["subj"] not in DONE]
 if LEFT:
-    print(f"\nGROUP {g} NOT FINISHED. Still to run: {LEFT}. Run this notebook again with THIS run's output "
-          f"attached as an input; it continues from here.", flush=True)
+    print(f"\nNOT FINISHED. Still to run: {LEFT}. Run again (same output folder, or with this output under INPUT): "
+          f"it continues from here.", flush=True)
 else:
-    print(f"\nGROUP {g} COMPLETE: all {len(grp)} people done.", flush=True)
+    print(f"\nCOMPLETE: all people in groups {GROUPS_RUN} done.", flush=True)
 
 # %% [markdown]
 # ## 6. Results
@@ -981,8 +1121,8 @@ else:
 # - **Shuffled folds** (ts-lr only), to compare with v3.
 
 # %%
-print(f"Results for group {GROUP} only. The combining notebook (eeg_jepa_4_large_results) merges all three groups.")
 res = pd.DataFrame(RESULTS)
+print(f"Results for {res.subject.nunique()} people (groups run here: {GROUPS_RUN}, plus any resumed people).")
 blk = res[res.task == "blocked"]
 
 
