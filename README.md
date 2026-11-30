@@ -79,6 +79,43 @@ These are held-out balanced accuracies (%) over 3 × 5 within-participant shuffl
 | **Weight-space programming** | output-weight edits and frozen readouts on v4 and v5; packaged per-participant models | **done**: paper, models and predictions in release `wsp-v1` |
 | v4 large / v5 large | large JEPA transformer (about 6.9M parameters); every trained network saved for weight-space experiments | built, smoke-tested; to run on Kaggle |
 
+## Models
+
+Two model families are finished and packaged, both in release [`wsp-v1`](../../releases/tag/wsp-v1). Scores are held-out balanced accuracy over 3 × 5 within-participant shuffled folds, 14 people, imagined window. Chance is 14.3% for phonemes and 25% for words.
+
+### v4 frozen: best for phonemes (19.77%; words 29.55%)
+
+The v4 JEPA transformer is **frozen**, and new per-person classifiers are fitted on its features.
+
+| Part | What it is | Count |
+|---|---|---|
+| Encoder | v4's pretrained JEPA backbone (941,504 parameters), unchanged; one per person group, so nobody is tested with an encoder that saw them | 3 |
+| Phoneme head | 20% shrinkage LDA on frozen JEPA features (7,936 per trial) + 80% LDA on six-band covariance features (11,718 per trial) | 14 people |
+| Word head | shared-and-personal ridge on frozen JEPA + four-band covariance features (15,748 → 4 words) | 14 people |
+
+- **Same encoders as v4:** they are byte-identical to the [`v4-base-backbones`](../../releases/tag/v4-base-backbones) release.
+- **A new readout, not an edit:** this is a new readout on frozen features. The directly edited v4, with class intercepts, scored 17.62% on phonemes and was evaluated but not packaged.
+
+### v5 ensemble: best for words (30.23%; phonemes 18.15%)
+
+| Part | What it is | Count |
+|---|---|---|
+| Per person and task | 5 classic models averaged at 20% each: ts-lr, ts-fine, ts-sel, ts-lda, bp-lr, with the covariance reference and channel order | 14 people × 2 tasks = 28 |
+
+**Not edited:** both weight edits tried on v5 (shifting weight to one member, and per-class weights) scored below equal weighting, so the packaged v5 is the original.
+
+### Everything else
+
+| Item | Status |
+|---|---|
+| v4 weight edits (branch scaling, class intercepts) and v5 edits | evaluated; per-fold predictions in `wsp-v1` (`wsp_heldout_predictions.zip`); not packaged as models |
+| Frozen v4 features | release [`frozen-v4-features`](../../releases/tag/frozen-v4-features); inputs for rebuilding the v4 frozen heads, not a model |
+| v1–v4 fine-tuned networks (EEGNet, JEPA, jepa-cov, multi-subject) | never saved; only their scores exist |
+| v6 (shared weights across people) | code built and tested; not run on Kara One |
+| v4 large / v5 large | code built and smoke-tested; not run |
+
+**Which to use:** v4 frozen for phonemes, and v5 for words (`weight_space_prog_output/predict.py --model v4|v5`). Both carry the caveats above: the phoneme gains depend on 30–45 Hz, and every configuration was selected on the same 14 people.
+
 ## Repository layout
 
 ```
