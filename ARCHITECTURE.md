@@ -1,8 +1,9 @@
 # EEG Imagined-Speech Decoding: Architecture
 
-**Status (29 November 2026).**
+**Status (30 November 2026).**
 
 - **v5** has run on all 14 Kara One people. It found a small, real signal.
+- **Weight-space programming** on v4 and v5 is done: a paper, packaged per-participant models and held-out predictions are in release `wsp-v1` (section 14a).
 - **v6** (shared weights across people) is built and passes its solver checks and synthetic tests. It has **not yet run on Kara One**.
 - Section 14 holds the results so far and an empty slot for v6.
 
@@ -40,6 +41,7 @@ Every number comes from a run log or a saved document. The protocol behind each 
 12. [Testing and validation](#12-testing-and-validation)
 13. [Repository layout and how to run](#13-repository-layout-and-how-to-run)
 14. [Results so far](#14-results-so-far)
+    - [14a. Weight-space programming (v4 and v5 edits)](#14a-weight-space-programming-v4-and-v5-edits)
 15. [Limitations and risks](#15-limitations-and-risks)
 16. [Roadmap](#16-roadmap)
 17. [Glossary](#17-glossary)
@@ -102,7 +104,7 @@ Each person contributes about 12 trials per class, which is the main limit on ac
 ### What we are not building
 
 - **Open-vocabulary EEG-to-text.** Published audits found such models scoring almost as well on noise input.
-- **Weight-space programming** (a language model writing weights by hand, arXiv 2611.22055). It works only when each input unit has a meaning a writer can name, and it fails on raw signals such as image pixels (section 16).
+- **Weight-space programming in the sense of arXiv 2611.22055** (a language model writing all of a network's weights by hand). It works only when each input unit has a meaning a writer can name, and it fails on raw signals such as image pixels (section 16). What we *did* run is a targeted version: explicit edits to trained output weights, and new readouts on frozen features (section 14a).
 
 ---
 
@@ -688,6 +690,42 @@ These numbers include the block shortcut (section 7).
 
 ---
 
+## 14a. Weight-space programming (v4 and v5 edits)
+
+**Question:** can a trained decoder improve by changing a small, explicit set of its output weights, without retraining the network?
+
+| Where | Material |
+|---|---|
+| `weight_space_prog_output/` | paper and methods report |
+| `kaggle/standard_compare.py`, `kaggle/v4_*.py`, `kaggle/v5_*.py` | code |
+| `standard_results/` and release `wsp-v1` | per-fold predictions |
+
+**Protocol:** v5's 3 × 5 within-participant shuffled folds, identical for every configuration. Calibration and selection use only data from the outer training fold. Matched rest, contiguous-fold and low-pass controls are also run.
+
+| Configuration | Phonemes (chance 14.29) | Words (chance 25) |
+|---|---|---|
+| v4 original hybrid (JEPA + covariance logits) | 16.58 | 28.49 |
+| v4 branch scaling: one scalar `a` rescales both heads, chosen per fold | 16.25 | 28.31 |
+| v4 class intercepts: regularised per-class offsets `d` on the summed logits | 17.62 | 28.66 |
+| v4 frozen JEPA features + shrinkage LDA (20%) and six-band covariance LDA (80%); words: shared-and-personal ridge | **19.77** | 29.55 |
+| v5 equal-weight ensemble (unchanged) | 18.15 | **30.23** |
+| v5 global mixture edit (one member up-weighted) | 18.29 | 29.46 |
+| v5 class-specific simplex weights | 17.89 | 30.08 |
+
+**Findings:**
+1. **Direct edits change few parameters and gain little.** Intercepts are 7 or 4 numbers per model and gave +1.04 points on phonemes. Branch scaling lowered both tasks. No v5 edit beat equal weighting on the two-task mean.
+2. **The packaged v4 phoneme decoder is a new readout on frozen features,** not an edit. It adds +3.19 points over the original hybrid, and +4.63 over the earlier frozen ridge head (bootstrap 95% CI +1.91 to +7.32; 10 of 14 people improve). It also changes pooling, features and classifiers, so freezing alone is not isolated.
+3. **Controls weaken it:**
+   - Without 30–45 Hz it falls to 14.52%, which is chance (paired drop 5.25, CI 2.91–7.96). That is the same high-frequency dependence v5's phonemes showed, and the band where muscle (EMG) lives.
+   - On contiguous folds its ranking reverses: 15.46% against 17.86% for the earlier frozen head.
+   - v4 word accuracy is close to its shuffled rest null (29.55% against 28.51%).
+4. **Selection bias:** every configuration was compared on the same 14 people, so the best numbers carry selection bias. Confirmation needs independent sessions.
+
+**Packaged models:** release `wsp-v1`.
+- v4: 3 frozen JEPA checkpoints, per-participant phoneme heads, word ridge readouts.
+- v5: 28 fitted ensembles.
+- All are fitted on all eligible imagined trials. `weight_space_prog_output/predict.py` runs them on new trials.
+
 ## 15. Limitations and risks
 
 1. **Small N.** 14 people means Wilcoxon p-values are coarse, and one or two people can move a mean by a point.
@@ -709,7 +747,7 @@ These numbers include the block shortcut (section 7).
 2. **Attempted speech.** Move to a dataset or condition with attempted (overt or mimed) speech, which has a stronger signal, and carry the same evaluation over: matched null, within-block, pre-declared.
 3. **More people.** Add other public imagined-speech datasets (ASU, BCI 2020, ds004196) as extra *training people* for the shared part, with an alignment step for different channel layouts. This is also the condition under which deep models (JEPA, CBraMod, Mamba) could pay off, because pretraining needs far more people than Kara One has.
 4. **Independent confirmation.** Test the final pre-declared model on a dataset it has never touched.
-5. **Weight-space programming (considered, not pursued for accuracy).** arXiv 2611.22055 (POSTECH, building on Takehi et al.'s blog post) has a language model write weights by hand. It works when inputs have nameable meanings (words, or concepts from a pretrained encoder) but stays far below gradient training on raw pixels (CIFAR-10 21–28% against 71%). EEG covariances are like pixels in this sense, and nobody can write down what imagined "/iy/" looks like. The one transferable idea, written starting weights followed by brief training, could be tested later inside v6's leave-one-person-out setup.
+5. **Language-model weight-space programming (considered, not pursued for accuracy).** The targeted edits we did run are in section 14a. arXiv 2611.22055 (POSTECH, building on Takehi et al.'s blog post) has a language model write weights by hand. It works when inputs have nameable meanings (words, or concepts from a pretrained encoder) but stays far below gradient training on raw pixels (CIFAR-10 21–28% against 71%). EEG covariances are like pixels in this sense, and nobody can write down what imagined "/iy/" looks like. The one transferable idea, written starting weights followed by brief training, could be tested later inside v6's leave-one-person-out setup.
 
 ---
 

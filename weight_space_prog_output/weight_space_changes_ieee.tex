@@ -1,0 +1,202 @@
+\documentclass[conference,10pt,letterpaper]{IEEEtran}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{flushend}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Output-Weight Editing and Frozen Readouts for Imagined-Speech EEG Decoding on Kara One},pdfauthor={}}
+\newcommand{\sm}{\operatorname{softmax}}
+\begin{document}
+\title{Output-Weight Editing and Frozen Readouts for Imagined-Speech EEG Decoding on Kara One}
+% Insert authors and affiliations when available.
+\author{}
+\maketitle
+\begin{abstract}
+Can editing a small set of output weights improve imagined-speech EEG decoding? We evaluated two standard-size systems on identical within-participant folds for 14 Kara One participants. For a transformer--covariance hybrid (v4), class-intercept calibration raised seven-class phoneme balanced accuracy from 16.58\% to 17.62\%. Fitting new readouts to frozen features raised it to 19.77\%, while a retained ridge decoder scored 29.55\% on four words. For a five-member classical ensemble (v5), equal weighting achieved 18.15\% and 30.23\% and gave the highest two-task mean among the tested v5 mixtures. The v4 phoneme ranking reversed on contiguous folds, and removing frequencies at and above 30 Hz reduced the new readout's shuffled score to 14.52\%. The largest primary gain came from changing how v4 features were classified, with substantial sensitivity to timing and bandwidth.
+\end{abstract}
+\begin{IEEEkeywords}
+Electroencephalography, imagined speech, model editing, ensemble classification, frozen representations.
+\end{IEEEkeywords}
+\section{Introduction}
+A trained EEG decoder can lose accuracy because one branch dominates its logits, because fixed class offsets favor particular outputs, or because the readout uses an inadequate representation. These explanations suggest different interventions. We tested branch scaling and intercept calibration in a joint-embedding predictive architecture (JEPA) transformer with a covariance classifier (v4). We then fitted new classifiers to frozen features and asked whether their gains survived temporal and frequency controls. A separate experiment tested whether reweighting five classical classifiers improved a second decoder (v5).
+
+The experiments used the Kara One recordings introduced by Zhao and Rudzicz~\cite{kara}. The dataset paper studied binary phonological attributes. Our tasks were identification of individual prompts within a known phoneme or word block. Here \emph{weight-space editing} denotes explicit changes to trained output parameters. We distinguished these changes from fitting a supervised replacement readout.
+
+\section{Data and Evaluation}
+We analyzed 14 participant recordings from the Kara One release~\cite{database}. Each model received four seconds of preprocessed EEG from 62 channels at 128 Hz. The primary evaluation used full-band imagined EEG and identical participant, trial, repeat, and fold assignments across model families. Pretrained v4 backbones excluded the evaluated participant. Calibration used only data from the outer training fold.
+
+Each score is balanced accuracy on held-out imagined-speech trials. For each participant, we computed recall separately for each class, averaged those recalls within each repeat, then averaged repeats. Each of the 14 participants contributed equally to the final score.
+
+There were 1,217 distinct phoneme trials across seven classes and 696 word trials across four classes. Three repeats of five shuffled folds reused those trials. The 3,651 phoneme test predictions therefore represent 1,217 unique trials. Chance balanced accuracy is 14.29\% for phonemes and 25.00\% for words.
+
+For a repeat with $K$ classes, $\mathrm{TP}_k$ correct decisions and $n_k$ trials of class $k$, the score is
+\begin{equation}
+\mathrm{BA}=\frac{1}{K}\sum_{k=1}^{K}\frac{\mathrm{TP}_k}{n_k}.
+\end{equation}
+We also evaluated matched pre-prompt rest, contiguous five-fold splits with two-trial purge gaps, and low-pass inputs. Paired confidence intervals resampled participants. The two-task mean gives equal weight to phonemes and words.
+
+\section{Direct Edits to v4}
+\subsection{Scaling the Branches}
+
+The original hybrid adds JEPA and covariance logits for each three-second crop. It applies softmax to that sum and averages probabilities across three overlapping crops from the four-second input. Both experiments below start from that original sum.
+
+\begin{align}
+z_t(a)&=2a(W_J h_t+b_J)+2(1-a)(W_Cg_t+b_C),\\
+p(x;a)&=\tfrac13\sum_{t=1}^3\sm(z_t(a)).
+\end{align}
+
+Here $h_t$ is the JEPA representation and $g_t$ is the covariance representation for crop $t$. One scalar $a$ rescales both the matrix and bias of each final head. At $a=0.5$ both factors equal 1, preserving the original logits. At $a=0$ the covariance logits are doubled. This preserves the relative scaling convention across candidates.
+
+The rationale was to test whether either branch overwhelmed the other. A stratified calibration split inside each outer training fold selected a from \{0.5, 0, 0.25, 0.75, 1\} by balanced accuracy, with the original share first on ties. It kept $a=0.5$ in 165 of 210 phoneme folds and 169 of 210 word folds. The edit lowered both aggregate scores.
+
+\subsection{Class-Intercept Calibration}
+Starting from the original summed logits $z_{it}$, we fitted a vector $d$ of class offsets by minimizing
+\begin{align}
+q_i &= 1/(K n_{y_i}),\\
+L(d)&=-\sum_i\frac{q_i}{3}\sum_{t=1}^3\log[\sm(z_{it}+d)]_{y_i}
+       +\frac{\|d\|_2^2}{2n}.
+\end{align}
+
+The vector $d$ can correct a class that the original model systematically under- or overpredicts. Here $t$ indexes crops, $K$ is the number of classes, $n$ is the number of calibration trials and $n_{y_i}$ counts trials of that class. The penalty pulls the intercepts toward zero. L-BFGS-B uses the analytic gradient on saved calibration logits. This step uses gradients for the intercepts only.
+
+For participant MM05, shuffled repeat 0, fold 0, the phoneme fit added +0.738 to /iy/ and $-$0.928 to /uw/. Other class offsets were fitted too. Within one crop this multiplies the odds of /iy/ relative to /uw/ by $\exp(0.738+0.928)\approx5.3$. The average held-out gains were +1.04 points for phonemes and +0.17 for words.
+
+\section{Frozen v4 Readouts}
+\subsection{Phoneme Classification}
+
+The group-specific JEPA checkpoint excluded the target participant from pretraining. Time tokens are averaged within each channel and then across three crops. This retains 62 $\times$ 128 = 7,936 neural features. A shrinkage linear discriminant classifier (LDA) is fitted in the span of the participant's training features with equal phoneme priors.
+
+The second head follows the tangent-space approach to EEG covariance classification~\cite{barachant}.
+
+It uses six frequency bands spanning 1--4, 4--8, 8--13, 13--20, 20--30 and 30--45 Hz. For each band, the 62-channel covariance is shrunk toward a scaled identity. The reference $R_b$ is the mean shrunk covariance of that participant's training trials in the band.
+
+\begin{align}
+S_b &= X_bX_b^\top/T,\qquad D=62,\\
+C_b &=0.9S_b+0.1\,\operatorname{tr}(S_b)I/D,\\
+g_b &=\operatorname{svec}\{\log(R_b^{-1/2}C_bR_b^{-1/2})\}.
+\end{align}
+The operator $\operatorname{svec}$ extracts the upper triangle and scales the off-diagonal entries by $\sqrt{2}$.
+
+$X_b$ contains the band-filtered samples and $T$ is the sample count. The matrix logarithm maps positive-definite covariances to vectors for linear classification. Six upper triangles give 11,718 features. The covariance LDA uses the observed training class proportions. Each head yields a vector of class probabilities.
+
+\begin{equation}
+\ell_k(z)=z^\top A\mu_k-\tfrac12\mu_k^\top A\mu_k+\log\pi_k .
+\end{equation}
+
+Here $z$ is the feature vector in the training subspace, $\mu_k$ is its class mean, $A$ is the inverse (or pseudoinverse) of the shrunk within-class covariance, and $\pi_k$ is the class prior. Softmax converts the scores to probabilities. The export folds the centering and projection into one affine matrix and bias per head.
+
+\begin{equation}
+p_{\mathrm{phoneme}}=0.20p_{\mathrm{JEPA\text{-}LDA}}+0.80p_{\mathrm{cov\text{-}LDA}} .
+\end{equation}
+This readout averages probabilities after the two softmax operations. The branch edit instead acts on the logits inside each crop.
+
+\subsection{Word Classification}
+For centered one-hot responses $r_i$, concatenated features $x_i$, and shared ridge solution $W_s$, the participant-specific matrix minimizes
+\begin{equation}
+\sum_i q_i\|x_iW-r_i\|_2^2+0.01\|W-W_s\|_F^2 .
+\end{equation}
+
+The word decoder joins training-centered neural features and four-band log-covariance features, scaled to equal average energy. The shared ridge fit gives equal weight to each of the other 13 participants. For the target person the penalty shrinks coefficients toward that shared fit. Targets are centered one-hot vectors and $q_i$ balances classes. Every final word prediction matched the existing frozen word readout.
+
+\section{Editing the v5 Ensemble}
+
+Each member returns a class-probability vector. Four members use covariance features: ts-lr uses four bands, ts-fine uses six, ts-sel chooses bands and regularization on training data, and ts-lda uses shrinkage LDA. The fifth, bp-lr, uses standardized log band power. The original ensemble assigns each member weight 0.20.
+
+\subsection{Global Mixture Weights}
+Let $p_m$ denote member $m$'s probability vector. The candidate shifts take the form
+\begin{equation}
+p_0=\tfrac15\sum_{m=1}^5p_m,\qquad p'=(1-s)p_0+s p_j ,
+\end{equation}
+where $s\in\{0,0.25,0.50,0.75\}$.
+
+The hypothesis was that one member might be more reliable for a particular person and task. Four-way inner out-of-fold predictions selected the member $j$ and shift $s$ by balanced accuracy. The original mixture won ties against a shift. Members were refitted on the outer training fold and scored once on its test trials.
+
+For MM05 phonemes, repeat 0, fold 0 chose ts-lr with $s=0.75$. Its effective weight became 0.80 and the other four became 0.05 each. Across participants, phoneme accuracy rose 0.14 points and word accuracy fell 0.76 points.
+
+\subsection{Class-Specific Weights}
+For class $k$, the coefficients minimize a weighted quadratic objective over the five-member probability simplex $\Delta$:
+\begin{equation}
+\min_{w_k\in\Delta}\sum_i q_i(P_{ik}w_k-\mathbf{1}_{y_i=k})^2
++\frac{\|w_k-u\|_2^2}{n},
+\end{equation}
+where $u=(0.2,\ldots,0.2)^\top$.
+
+$P_{ik}$ holds the five inner-fold probabilities for class $k$ on trial $i$. For each class the constrained least-squares fit balances true classes and shrinks the five weights toward uniform. At inference, the class scores are divided by their sum. For /diy/ in the same example fold, the fitted weights in the order above were 0.408, 0.219, 0.320, 0.000 and 0.052 (rounded).
+
+\section{Results}
+\begin{table}[!t]
+\caption{Within-Participant Shuffled Imagery Balanced Accuracy}
+\label{tab:main}\centering\small
+\begin{tabular}{lrr}\hline
+Configuration & Phonemes (\%) & Words (\%)\\ \hline
+v4 original hybrid &16.58&28.49\\
+v4 branch scaling &16.25&28.31\\
+v4 class intercepts &17.62&28.66\\
+v4 frozen transfer ridge &15.14&29.55\\
+\textbf{v4 final frozen readouts}&\textbf{19.77}&\textbf{29.55}\\ \hline
+\textbf{v5 original equal weights}&\textbf{18.15}&\textbf{30.23}\\
+v5 global mixture edit &18.29&29.46\\
+v5 class-specific edit &17.89&30.08\\ \hline
+\end{tabular}
+\end{table}
+Table~\ref{tab:main} compares the eight configurations. The exported v4 decoder gained 3.19 percentage points on phonemes and 1.06 points on words relative to the original hybrid. Equal weighting of the two task scores gives 24.66\% for final v4 and 24.19\% for original v5.
+
+The neural share of 20\% was fixed before this candidate was scored. Alone, the covariance head reached 19.10\% and the neural head 15.76\%. Adding neural probabilities changed 357 of 3,651 decisions and raised the score to 19.77\%. The paired 95\% interval for the 0.67-point increment was $-$0.16 to +1.51 points.
+
+For v5, global editing improved phonemes by 0.14 points but cost 0.76 points on words. The class-specific edit moved both scores below equal weighting. The observed two-task ranking therefore favored the original ensemble.
+
+\subsection{Parameter Counts}
+\begin{table}[!t]
+\caption{Scope of the Changes per Fitted Task Model}
+\label{tab:params}\centering\small
+\begin{tabular}{lrr}\hline
+Operation & Phonemes & Words\\ \hline
+v4 original parameters &1,079,154&1,055,328\\
+v4 branch entries addressed &55,594&31,768\\
+Share of original parameters &5.15\%&3.01\%\\
+v4 bias offsets fitted &7&4\\
+Frozen encoder entries updated &0&0\\
+v5 class-specific free weights &28&16\\ \hline
+\end{tabular}
+\end{table}
+Table~\ref{tab:params} counts the entries affected by each operation. The unchanged frozen encoder has 941,504 parameters.
+
+Branch scaling addresses $K[(128+1)+(7{,}812+1)]$ entries. One scalar controls both heads, and $a=0.5$ leaves every entry unchanged. The count is an upper bound on values that can change. The bias edit instead adds a small vector to the output. In v5 each five-weight simplex has four free values per class. The packaged v5 uses uniform mixture weights.
+
+The packaged v4 phoneme heads contain 7,936 $\times$ 7 and 11,718 $\times$ 7 fitted slopes, plus two seven-element intercepts. The word readout stores a 15,748 $\times$ 4 coefficient matrix. These are coefficients of newly fitted readouts. A whole-model before/after percentage would mix different architectures and has no common parameter denominator.
+
+\subsection{Time and Frequency Controls}
+\begin{table}[!t]
+\caption{Frozen v4 Balanced Accuracy Under Timing Controls (\%)}
+\label{tab:controls}\centering\small
+\begin{tabular}{lrrr}\hline
+ & Final & Prior ridge & Retained\\
+Condition & phonemes & phonemes & words\\ \hline
+Shuffled imagery &19.77&15.14&29.55\\
+Shuffled rest &12.14&12.67&28.51\\
+Contiguous imagery &15.46&17.86&29.76\\
+Contiguous rest &10.90&13.03&26.96\\ \hline
+\end{tabular}
+\end{table}
+Table~\ref{tab:controls} compares the final phoneme readout with the earlier frozen ridge head on the same EEG windows.
+
+On shuffled imagery the new phoneme readout gained 4.63 points over the prior frozen model (paired participant bootstrap 95\% interval +1.91 to +7.32). Ten participants improved and four declined. Against the best unfrozen bias edit, the gain was 2.15 points ($-$0.09 to +4.34). Contiguous folds, with two trials purged on either side, favored the earlier frozen phoneme head.
+
+Removing frequencies at and above 30 Hz from both final v4 phoneme branches reduced shuffled accuracy from 19.77\% to 14.52\%, close to seven-class chance (14.29\%). Low-pass rest scored 12.31\%. The paired decline was 5.25 points (95\% interval 2.91 to 7.96). This identifies dependence on higher-frequency information. Its neural or non-neural origin remains unresolved.
+
+\section{Discussion and Conclusion}
+
+Direct weight editing had a measurable but limited payoff. In v4 the intercept edit improved the shuffled phoneme score, while branch rescaling lowered it. In v5 no edited ensemble beat equal weighting on the two-task average. The difference between original v4 and final v4 also includes changes to pooling, covariance features, classifiers and calibration. Freezing alone was never isolated as the cause of the gain.
+
+Greater flexibility in v5 may have amplified noise in small calibration sets. In addition, squared error optimizes probability fit and can favor weights that do little for the final class decision. The present data establish the held-out trade-off but do not separate those explanations.
+
+The packaged v4 came within 0.23 points of the 20\% phoneme target and 0.45 points of the 30\% word target. Neither family achieved the original ten-point improvement on both tasks. All model comparisons reused the same 14 participants. Independent sessions would be needed to estimate performance after selecting a model on this benchmark.
+
+\section*{Data and Code Availability}
+The EEG recordings are available from the University of Toronto~\cite{database}. The local model bundle includes the participant readouts, inference code, and \texttt{accuracy.csv}. The accompanying methods report, \texttt{weight\_space\_changes.pdf}, identifies the scripts, saved edits, participant scores, and held-out predictions behind these results. The distributed models use all eligible imagined trials for each participant and task. The reported accuracies come from separate cross-validation fits.
+\begin{thebibliography}{3}
+\bibitem{kara} S. Zhao and F. Rudzicz, ``Classifying phonological categories in imagined and articulated speech,'' in \emph{Proc. IEEE Int. Conf. Acoust., Speech Signal Process. (ICASSP)}, Brisbane, Australia, 2015, pp. 992--996, doi: \href{https://doi.org/10.1109/ICASSP.2015.7178118}{10.1109/ICASSP.2015.7178118}.
+\bibitem{database} University of Toronto, ``The KARA ONE database.'' [Online]. Available: \url{https://www.cs.toronto.edu/~complingweb/data/karaOne/karaOne.html}
+\bibitem{barachant} A. Barachant, S. Bonnet, M. Congedo, and C. Jutten, ``Multiclass brain-computer interface classification by Riemannian geometry,'' \emph{IEEE Trans. Biomed. Eng.}, vol. 59, no. 4, pp. 920--928, Apr. 2012, doi: \href{https://doi.org/10.1109/TBME.2011.2172210}{10.1109/TBME.2011.2172210}.
+\end{thebibliography}
+\end{document}

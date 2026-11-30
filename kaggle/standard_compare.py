@@ -10,6 +10,7 @@ import json
 import math
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from types import ModuleType
@@ -374,6 +375,8 @@ def main():
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--family", choices=["v4","v5","both"], default="both")
     parser.add_argument("--report", action="store_true")
+    parser.add_argument("--overlap", action="store_true",
+                        help="Overlap v4 CUDA training with the independent v5 fold evaluations.")
     args = parser.parse_args()
     if args.report:
         report()
@@ -410,11 +413,18 @@ def main():
     for family in families:
         if not any((OUT / family).glob("*/*/*/*/*/*.npz")):
             evaluate(family, folds, times, groups, states, [("shuffled","full","imagined")], first_only=True)
-    for condition in (("shuffled","full","imagined"), ("shuffled","full","rest"),
-                      ("blocked","full","imagined"), ("blocked","full","rest"),
-                      ("shuffled","low","imagined"), ("shuffled","low","rest")):
-        for family in families:
-            evaluate(family, folds, times, groups, states, [condition])
+    # Only one worker per family: the original v4 and v5 modules have separate device globals.
+    # A single process shares the CUDA context and the immutable manifest on 16 GB hosts.
+    workers = len(families) if args.overlap else 1
+    print(f"Evaluation started with {workers} worker(s): {', '.join(families)}", flush=True)
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        for condition in (("shuffled","full","imagined"), ("shuffled","full","rest"),
+                          ("blocked","full","imagined"), ("blocked","full","rest"),
+                          ("shuffled","low","imagined"), ("shuffled","low","rest")):
+            jobs = [executor.submit(evaluate, family, folds, times, groups, states, [condition])
+                    for family in families]
+            for job in jobs:
+                job.result()
             report()
 
 

@@ -30,6 +30,43 @@ It is also the base for **weight-space programming** experiments on the trained 
    The null check passes, and blocked folds agree (+5.4).
 3. **Muscle caution.** Words decode as well below 30 Hz. Phonemes drop to chance without 30–45 Hz, so part of the phoneme signal may be muscle (EMG).
 4. **Deep models did not beat a covariance baseline.** Under fair evaluation (v4), JEPA, EEGNet and multi-subject transformers added nothing over tangent-space logistic regression.
+5. **Weight-space programming** (edits to trained output weights, and new readouts on frozen JEPA features) is covered in its own [section below](#weight-space-programming).
+   - Direct edits gave at most +1.04 points.
+   - The best packaged models reach **19.77% on phonemes** (v4 frozen readouts) and **30.23% on words** (v5 ensemble). These are within-block, held-out scores; chance is 14.3% and 25%.
+   - The phoneme gain depends on 30–45 Hz.
+
+## Weight-space programming
+
+**The question:** can a decoder improve by changing a small set of its trained weights, instead of retraining it? We tested this on the v4 hybrid (JEPA transformer + covariance head) and the v5 ensemble, on identical folds for all 14 participants.
+
+**Paper:** [`weight_space_prog_output/weight_space_changes_ieee.pdf`](weight_space_prog_output/weight_space_changes_ieee.pdf). **Models and held-out predictions:** release [`wsp-v1`](../../releases/tag/wsp-v1).
+
+| Configuration | Phonemes (chance 14.29) | Words (chance 25) |
+|---|---|---|
+| v4 original hybrid | 16.58 | 28.49 |
+| v4 branch scaling (edit) | 16.25 | 28.31 |
+| v4 class intercepts (edit) | 17.62 | 28.66 |
+| **v4 final frozen readouts** | **19.77** | 29.55 |
+| **v5 equal-weight ensemble** | 18.15 | **30.23** |
+| v5 global mixture (edit) | 18.29 | 29.46 |
+| v5 class-specific weights (edit) | 17.89 | 30.08 |
+
+These are held-out balanced accuracies (%) over 3 × 5 within-participant shuffled folds, imagined window.
+
+**The edits:**
+- **Branch scaling:** one scalar sets the share of the JEPA and covariance logits.
+- **Class intercepts:** a regularised offset per class, fitted on a calibration split inside each training fold.
+- **v5 mixtures:** one member's weight increased globally, or per-class weights on the simplex.
+
+**What held up and what didn't:**
+- **Small edit gains:** weight edits gave small gains (best +1.04, from v4 intercepts) and never beat v5's equal weighting overall.
+- **Readouts, not edits, made the big gain:** the large v4 gain came from refitting readouts (shrinkage LDA) on frozen JEPA features, mixed 20/80 with a six-band covariance LDA.
+- **Caveats:**
+  - **High frequencies:** that readout falls to chance (14.52%) without 30–45 Hz.
+  - **Fold dependence:** its ranking reverses on contiguous folds.
+  - **v4 words vs their null:** v4 words sit close to their rest null (29.55% against 28.51%).
+  - **Selection bias:** all configurations were selected on the same 14 people.
+- **Inference:** `weight_space_prog_output/predict.py` runs the packaged models on new trials. See its [README](weight_space_prog_output/README.md).
 
 ## Status
 
@@ -39,6 +76,7 @@ It is also the base for **weight-space programming** experiments on the trained 
 | v4 | leak-controlled: blocked folds, rest nulls, trial-order forensics | run |
 | v5 | decode inside each block, classic models, ensemble, muscle check | run, headline above |
 | **v6** | **shared + personal weights across all 14 people** (multi-task kernel logistic regression), zero-shot and few-shot | built, solver-checked and synthetic-tested; **not yet run on Kara One** |
+| **Weight-space programming** | output-weight edits and frozen readouts on v4 and v5; packaged per-participant models | **done**: paper, models and predictions in release `wsp-v1` |
 | v4 large / v5 large | large JEPA transformer (about 6.9M parameters); every trained network saved for weight-space experiments | built, smoke-tested; to run on Kaggle |
 
 ## Repository layout
@@ -50,13 +88,15 @@ kaggle/
   eeg_jepa_4_large.py      v4 at large size, one person group per run, resumable
   eeg_jepa_4_large_results.py   merges the v4 large group outputs
   eeg_jepa_5_large.py      v5 protocol with the large JEPA, resumable
-  standard_compare.py      work in progress: local comparison of base and weight-edited models
+  standard_compare.py      weight-space experiment: base vs edited models on identical folds (writes standard_results/)
+  v4_*.py, v5_*.py         weight-space edits, frozen-feature readouts, low-pass control, task router
   build_notebook.py        .py → .ipynb
   tests/                   synthetic leak tests (v4, v5), v6 solver checks and synthetic test
   pull.py, push_all.sh     Kaggle notebooks that fetch datasets
 trained scripts/           the built notebooks, ready to import into Kaggle
 results/v4_std, v5_std     result CSVs of the v4 and v5 Kaggle runs
-standard_results/          output of standard_compare.py (partial)
+standard_results/          weight-space comparison summaries (per-fold predictions are in release wsp-v1)
+weight_space_prog_output/  weight-space paper, methods report, inference code (models are in release wsp-v1)
 docs/                      earlier research notes (historical; see the banner in each)
 datasets/README.md         datasets, licences, citations
 scripts/, logs/            dataset download scripts and logs
@@ -94,9 +134,12 @@ Full runs on real data expect the cache in `./work/cache/` (or under `/kaggle/in
 
 | Release | Contents |
 |---|---|
+| [`wsp-v1`](../../releases/tag/wsp-v1) **(latest)** | weight-space programming: packaged v4 models (frozen JEPA checkpoints and per-participant readouts) and v5 ensembles, per-fold held-out predictions, paper (PDF), `accuracy.csv`, checksums |
 | [`karaone-cache`](../../releases/tag/karaone-cache) | preprocessed Kara One for all 14 people (`karaone3_<ID>.npz`, about 750 MB total, with SHA256 checksums) |
 | [`v4-base-backbones`](../../releases/tag/v4-base-backbones) | v4's three pretrained JEPA backbones (base size, one per person group) |
 | *(later)* | fine-tuned networks from v4 large and v5 large |
+
+Unzip the `wsp-v1` model archives into `weight_space_prog_output/` to use `predict.py`.
 
 ## How results are evaluated
 
